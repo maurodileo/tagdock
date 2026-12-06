@@ -113,15 +113,33 @@ const $ = document.getElementById;
 $('table-wrap').append($('headers'), $('rows'));
 document.activeElement = document.body;
 const url = new URL(process.argv[2]);
-const realFetch = (resource, init) => fetch(new URL(resource, url), { ...init, headers:{ ...init?.headers, Origin:url.origin } });
+// Use one request per connection against the single-process loopback server.
+function realFetch(resource, init = {}) {
+  const headers = { ...init.headers, Origin: url.origin };
+  if (init.body) headers['Content-Length'] = Buffer.byteLength(init.body);
+  return new Promise((resolve, reject) => {
+    const req = require('node:http').request(new URL(resource, url), {
+      method: init.method || 'GET', headers, agent: false
+    }, res => {
+      const chunks = [];
+      res.on('error', reject);
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve(new Response(Buffer.concat(chunks), {
+        status: res.statusCode, headers: res.headers
+      })));
+    });
+    req.on('error', reject);
+    req.end(init.body);
+  });
+}
 const context = vm.createContext({ window:{addEventListener(){}}, requestAnimationFrame:setTimeout, document, localStorage:{getItem:() => null, setItem() {}}, setTimeout, fetch:realFetch });
 const run = code => vm.runInContext(code, context);
 
 (async () => {
   run(fs.readFileSync('source/app.js', 'utf8'));
-  for (let i=0; i<100 && !run('fields.length'); i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.ok(run('fields.length'));
-  for (let i=0; i<100 && !$('rows').children.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  for (let i=0; i<1000 && !run('fields.length'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(run('fields.length'), $('status').textContent);
+  for (let i=0; i<1000 && !$('rows').children.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
   await run(`startImport({folder:${JSON.stringify(path.resolve(process.argv[3]))}})`);
   assert.ok($('rows').children.length, $('status').textContent);
   function cell(row, key) { return $('rows').children[row].children.find(td => td.dataset.field === key); }

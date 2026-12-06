@@ -9,6 +9,8 @@ permissions:
 jobs:
   release:
     runs-on: macos-15
+    env:
+      TAGDOCK_NO_OPEN: "1"
     steps:
       - uses: actions/checkout@v6
       - name: Build and verify the arm64 app
