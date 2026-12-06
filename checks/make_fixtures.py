@@ -15,7 +15,7 @@ def tag(version, fields):
     return b"ID3" + bytes([version, 0, 0]) + size + data
 
 
-first = tag(3, [("TIT2", "Track A"), ("TPE1", "Mauro"), ("TALB", "Original"),
+first = tag(3, [("TIT2", "Track A"), ("TPE1", "Mauro"), ("TALB", "Original"), ("TCON", "(18)"),
                 ("TXXX", "Serato Marker\0Keep me")])
 legacy = b"TAG" + b"Track A".ljust(30, b"\0") + b"Mauro".ljust(30, b"\0") + bytes(65)
 (root / "a.mp3").write_bytes(first + audio + legacy)

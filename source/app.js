@@ -6,16 +6,18 @@ const number = new Intl.NumberFormat('de-CH');
 const rowNodes = new Map();
 let tableLayout = '';
 let columnOrder = [], lastFolder = '', preferenceQueue = Promise.resolve();
-const defaults = ['title', 'artist', 'album', 'year', 'genre', 'track', 'bpm', 'cover', 'albumArtist', 'comment', 'label', 'key', 'lock'];
-const mainFields = ['title', 'artist', 'album', 'albumArtist', 'year', 'genre', 'track', 'disc', 'bpm', 'key', 'label', 'comment'];
+const defaults = ['title', 'artist', 'album', 'year', 'genre', 'rating', 'track', 'bpm', 'cover', 'albumArtist', 'comment', 'label', 'key', 'lock'];
+const mainFields = ['title', 'artist', 'album', 'albumArtist', 'year', 'genre', 'rating', 'track', 'disc', 'bpm', 'key', 'label', 'comment'];
 const wideFields = ['title', 'artist', 'album', 'albumArtist', 'label', 'comment', 'lyrics'];
-const widths = { title: 225, artist: 160, album: 170, year: 102, genre: 110, track: 68, bpm: 64, cover: 70, file: 240, path: 285 };
+const widths = { title: 225, artist: 160, album: 170, year: 102, genre: 110, track: 68, bpm: 64, cover: 70, rating: 151, file: 240, path: 285 };
 const rows = new Map();
 let fields = [], columns = [], visible = new Set(defaults);
 let preferredColumns = new Set(defaults);
 let customColumns = new Set();
 let folder = null, selected = null, displayed = [];
 let sort = { key: 'file', sign: 1 }, canChoose = false, importing = false, ending = false;
+let loadingRows = false;
+let ratingImport = null;
 let scanRequest = 0, pending = 0;
 let writeQueue = Promise.resolve();
 const failedDrafts = new Map();
@@ -142,6 +144,7 @@ function sizeTable() {
   $('headers').parentElement.style.width = activeColumns().reduce((sum, [key]) => sum + (widths[key] || 135), 0) + 'px';
 }
 function renderTable(force = false) {
+  if (loadingRows) return;
   if (!force && $('rows').contains(document.activeElement)) {
     tableDirty = true;
     return;
@@ -196,8 +199,47 @@ function draftValue(row, field) {
   const key = draftKey(folder?.scan, row.id, field);
   return queuedDrafts.get(key)?.value ?? failedDrafts.get(key) ?? row.values[field] ?? '';
 }
-function canEditCell(row, key) { return row && !row.readOnly && !row.lockedGrid?.[key] && !(row.protectedFile && key.startsWith('extra:')) && editableFields.has(key); }
+function canEditCell(row, key) { return row && !row.readOnly && !row.lockedGrid?.[key] && !(row.protectedFile && (key.startsWith('extra:') || key === 'rating')) && editableFields.has(key); }
 function coverURL(id) { return 'cover/' + folder.scan + '/' + id + '/' + (coverVersions.get(id) || 0); }
+
+function paintRating(group, row, inTable) {
+  const value = Number(draftValue(row, 'rating'));
+  const label = value ? value + ' von 5 Sternen' : 'Unbewertet';
+  const writable = !row.readOnly && !row.protectedFile;
+  group.classList.add('rating');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Bewertung: ' + label);
+  if (!group.children.length) {
+    for (let stars = 1; stars <= 6; stars++) {
+      const score = stars % 6;
+      const button = make('button', score ? '☆' : '×');
+      button.type = 'button';
+      if (inTable) button.tabIndex = -1;
+      const title = score ? score + (score === 1 ? ' Stern' : ' Sterne') : 'Bewertung entfernen';
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        if (ending) return;
+        if (inTable) focusCell({id:row.id, key:'rating'});
+        queueWrite(row.id, folder.scan, {field:'rating', value:String(score)});
+      });
+      group.append(button);
+    }
+  }
+  for (let index = 0; index < group.children.length; index++) {
+    const button = group.children[index];
+    const score = (index + 1) % 6;
+    const filled = score > 0 && score <= value;
+    if (score) {
+      button.textContent = '★';
+      button.classList.toggle('rated', filled);
+      button.classList.add('rating-star');
+      button.setAttribute('aria-pressed', String(score === value));
+    }
+    button.disabled = !writable;
+  }
+}
 
 function paintCell(cell, row, key) {
   if (gridEdit?.cell === cell) return;
@@ -214,6 +256,12 @@ function paintCell(cell, row, key) {
     cell.textContent = row.readOnly ? '🔒' : '';
     cell.title = row.lockReason || row.error || '';
     cell.setAttribute('aria-label',row.readOnly ? 'Schreibgeschützt. ' + cell.title : 'Bearbeitbar');
+    return;
+  }
+  if (key === 'rating') {
+    cell.classList.add('rating-cell');
+    if (!cell.firstElementChild) cell.append(make('div'));
+    paintRating(cell.firstElementChild, row, true);
     return;
   }
   if (key !== 'cover') {
@@ -269,6 +317,7 @@ function beginCellEdit(position, initialText) {
   const row = rows.get(position.id);
   if (!cell || gridEdit?.cell === cell || !canEditCell(row, position.key) || ending) return;
   focusCell(position);
+  if (position.key === 'rating') return;
   const multiline = position.key === 'comment' || position.key === 'lyrics';
   const input = make(multiline ? 'textarea' : 'input', undefined, 'cell-input');
   input.setAttribute('aria-label', columns.find(([key]) => key === position.key)[1]);
@@ -365,7 +414,7 @@ function renderEditor() {
   cover.id = 'cover-preview';
   artwork.append(cover, actions);
   const list = make('div', undefined, 'field-grid');
-  const fieldMap = new Map(fields);
+  const fieldMap = new Map(columns);
   for (const key of mainFields) list.append(fieldInput(key, fieldMap.get(key), row, scan));
   const more = make('details', undefined, 'extra-list');
   more.append(make('summary', 'Weitere Tag-Felder'));
@@ -409,6 +458,14 @@ function updateExtras(row) {
   holder.append(heading);
 }
 function fieldInput(key, label, row, scan) {
+  if (key === 'rating') {
+    const wrap = make('div', undefined, 'field wide');
+    const group = make('div');
+    group.id = 'field-rating';
+    paintRating(group, row, false);
+    wrap.append(make('span', label), group);
+    return wrap;
+  }
   const wrap = make('label', undefined, 'field' + (wideFields.includes(key) ? ' wide' : ''));
   const input = make(key === 'comment' || key === 'lyrics' ? 'textarea' : 'input');
   if (input.tagName === 'TEXTAREA') input.rows = key === 'lyrics' ? 4 : 2;
@@ -474,7 +531,8 @@ function updateSidebarField(id, key) {
   if (selected !== id) return;
   const field = $('field-' + key);
   if (!field) return;
-  if (field !== document.activeElement) field.value = draftValue(rows.get(id), key);
+  if (key === 'rating') paintRating(field, rows.get(id), false);
+  else if (field !== document.activeElement) field.value = draftValue(rows.get(id), key);
   if (failedDrafts.has(draftKey(folder.scan, id, key))) field.setAttribute('aria-invalid','true');
   else field.removeAttribute('aria-invalid');
 }
@@ -515,13 +573,23 @@ function queueWrite(id, scan, change, readImage) {
   });
 }
 async function startImport(parameters) {
-  if (importing || ending) return;
+  if (importing || ending || ratingImport?.running) return;
   importing = true;
   $('open').disabled = true; $('open-empty').disabled = true;
   try {
     document.activeElement?.blur();
     await writeQueue;
-    const data = await request('open', { ...parameters, recursive:$('recursive').checked });
+    const wasIntro = $('intro').hidden;
+    const wasTable = $('table-wrap').hidden;
+    $('intro').hidden = true;
+    $('table-wrap').hidden = true;
+    $('loading-progress').textContent = 'Sucht MP3-Dateien …';
+    $('loading').hidden = false;
+    const data = await request('open', { ...parameters, recursive:$('recursive').checked }).finally(() => {
+      $('intro').hidden = wasIntro;
+      $('table-wrap').hidden = wasTable;
+      $('loading').hidden = true;
+    });
     if (!data.cancelled) {
       lastFolder = data.folder;
       setSetting('tagdock-last-folder', lastFolder);
@@ -535,7 +603,6 @@ async function startImport(parameters) {
   }
 }
 function registerCustomColumns(batch) {
-  let changed = false;
   for (const row of batch) {
     for (const frame of row.extra || []) {
       if (customColumns.has(frame.label) || editableFields.has('extra:' + frame.label)) continue;
@@ -543,13 +610,17 @@ function registerCustomColumns(batch) {
       const key = 'extra:' + frame.label;
       columns.push([key, frame.label]);
       if (preferredColumns.has(key)) visible.add(key);
-      changed = true;
     }
   }
-  if (changed) { renderColumns(); renderHeaders(); }
 }
 async function loadRows(data) {
   const ticket = ++scanRequest;
+  loadingRows = true;
+  $('intro').hidden = true;
+  $('table-wrap').hidden = true;
+  $('loading').hidden = false;
+  $('loading-progress').textContent = 'Liest MP3-Tags …';
+  $('count').textContent = '';
   rowNodes.clear();
   folder = data; selected = null; $('table-wrap').scrollTop = 0; rows.clear(); failedDrafts.clear();
   gridCursor = null; coverVersions.clear();
@@ -558,35 +629,192 @@ async function loadRows(data) {
   visible = new Set(columns.map(([key]) => key).filter(key => preferredColumns.has(key)));
   if (!visible.size) visible.add('file');
   if (sort.key.startsWith('extra:')) sort = { key:'file', sign:1 };
-  renderColumns(); renderHeaders();
   $('folder-name').textContent = data.folder.split('/').filter(Boolean).pop() || '/';
   $('folder-path').textContent = data.folder;
   $('folder-path').title = data.folder;
-  $('intro').hidden = true; $('table-wrap').hidden = false;
-  renderEditor(); renderTable();
+  renderEditor();
   message('Liest Tags …');
   let from = 0;
   let unreadable = 0;
-  while (from < data.total && ticket === scanRequest) {
-    const batch = await request('batch', { scan:data.scan, from });
-    if (ticket !== scanRequest) return;
-    for (const row of batch.rows) {
-      rows.set(row.id, row);
-      if (row.error) unreadable++;
+  try {
+    while (from < data.total) {
+      const batch = await request('batch', { scan:data.scan, from });
+      if (ticket !== scanRequest) return;
+      if (batch.next <= from || batch.next > data.total || batch.rows.length !== batch.next - from) {
+        throw new Error('Der Ordner konnte nicht vollständig geladen werden.');
+      }
+      for (const row of batch.rows) {
+        rows.set(row.id, row);
+        if (row.error) unreadable++;
+      }
+      registerCustomColumns(batch.rows);
+      from = batch.next;
+      $('loading-progress').textContent = number.format(from) + ' / ' + number.format(data.total) + ' MP3';
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (ticket !== scanRequest) return;
     }
-    registerCustomColumns(batch.rows);
-    if (from === 0 || batch.next === data.total || (batch.next / 120) % 5 === 0) renderTable();
-    from = batch.next;
-    if (pending) await writeQueue;
-    await new Promise(resolve => setTimeout(resolve, 0));
-  }
-  if (ticket !== scanRequest) return;
-  const status = data.total ? number.format(data.total) + ' MP3-Dateien geladen' : 'Keine MP3-Dateien in diesem Ordner';
-  if (!pending && !failedDrafts.size) {
+    loadingRows = false;
+    renderColumns();
+    renderHeaders();
+    renderTable(true);
+    $('table-wrap').hidden = false;
+    const status = data.total ? number.format(data.total) + ' MP3-Dateien geladen' : 'Keine MP3-Dateien in diesem Ordner';
     message(status + (unreadable ? ' · ' + number.format(unreadable) + ' mit Lesefehler' : '') +
       (data.warnings?.length ? ' · Einige Unterordner konnten nicht gelesen werden' : ''), Boolean(unreadable || data.warnings?.length));
+  } catch (error) {
+    if (ticket !== scanRequest) return;
+    $('rows').replaceChildren();
+    rows.clear();
+    displayed = [];
+    folder = null;
+    $('intro').hidden = false;
+    throw error;
+  } finally {
+    if (ticket === scanRequest) {
+      loadingRows = false;
+      $('loading').hidden = true;
+    }
   }
 }
+function musicPath(path) {
+  return path.normalize('NFC').replace(/^\/private\/(?=var\/|tmp\/|etc\/)/, '/');
+}
+
+function plistValue(dict, name) {
+  const key = [...(dict?.children || [])].find(element => element.localName === 'key' && element.textContent === name);
+  return key?.nextElementSibling;
+}
+
+function parseMusicRatings(xml) {
+  const document = new DOMParser().parseFromString(xml, 'application/xml');
+  const root = document.documentElement;
+  const tracks = root.localName === 'plist' && plistValue(root.firstElementChild, 'Tracks');
+  if (tracks?.localName !== 'dict') throw new Error('Bitte exportiere die Mediathek in Apple Music als XML und wähle diese Datei.');
+  const ratings = new Map();
+  const ambiguous = new Set();
+  for (const track of tracks.children) {
+    if (track.localName !== 'dict') continue;
+    const rating = plistValue(track, 'Rating');
+    if (rating?.localName !== 'integer' || plistValue(track, 'Rating Computed')?.localName === 'true') continue;
+    const value = Number(rating.textContent);
+    const location = plistValue(track, 'Location');
+    if (!Number.isInteger(value) || value < 0 || value > 100 || location?.localName !== 'string') continue;
+    let path;
+    try {
+      const url = new URL(location.textContent);
+      if (url.protocol !== 'file:' || (url.hostname && url.hostname !== 'localhost')) continue;
+      path = musicPath(decodeURIComponent(url.pathname));
+    } catch { continue; }
+    const stars = String(value ? Math.max(1, Math.round(value / 20)) : 0);
+    if (ambiguous.has(path)) continue;
+    if (ratings.has(path) && ratings.get(path) !== stars) {
+      ratings.delete(path);
+      ambiguous.add(path);
+    } else {
+      ratings.set(path, stars);
+    }
+  }
+  return {ratings, ambiguous};
+}
+
+function canImportRatings() {
+  return folder && !importing && !loadingRows && !ending && !bulkRunning && !ratingImport?.running;
+}
+
+function planRatingImport(ratings, ambiguous) {
+  const counts = new Map();
+  for (const row of rows.values()) {
+    const path = musicPath(row.path);
+    counts.set(path, (counts.get(path) || 0) + 1);
+  }
+  const changes = [];
+  let matched = 0, skipped = 0;
+  for (const row of rows.values()) {
+    const path = musicPath(row.path);
+    if (ambiguous.has(path)) { skipped++; continue; }
+    if (!ratings.has(path)) continue;
+    matched++;
+    const value = ratings.get(path);
+    if (row.readOnly || row.protectedFile || !row.stamp || counts.get(path) !== 1) {
+      skipped++;
+    } else if (!row.ownRating || row.values.rating !== value) {
+      changes.push({id:row.id, stamp:row.stamp, value});
+    }
+  }
+  return {changes, matched, skipped};
+}
+
+$('music-ratings-open').addEventListener('click', () => {
+  if (!canImportRatings()) return message('Bitte zuerst den Musikordner vollständig laden.');
+  $('music-ratings-file').click();
+});
+$('music-ratings-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file || !canImportRatings()) return;
+  const scan = folder.scan;
+  try {
+    const {ratings, ambiguous} = parseMusicRatings(await file.text());
+    if (!canImportRatings() || folder.scan !== scan) return;
+    if (gridEdit) finishCellEdit(gridEdit);
+    await writeQueue;
+    if (!canImportRatings() || folder.scan !== scan) return;
+    if (failedDrafts.size) return message('Bitte zuerst die markierten Speicherfehler prüfen.', true);
+    const {changes, matched, skipped} = planRatingImport(ratings, ambiguous);
+    ratingImport = {scan, changes, running:false, stop:false};
+    $('music-ratings-summary').textContent = number.format(matched) + ' übereinstimmende Dateipfade · ' +
+      number.format(changes.length) + ' MP3-Bewertungen zum Schreiben · ' + number.format(skipped) + ' übersprungen';
+    $('music-ratings-errors').textContent = '';
+    $('music-ratings-apply').hidden = !changes.length;
+    $('music-ratings-apply').disabled = false;
+    $('music-ratings-close').textContent = 'Schliessen';
+    $('music-ratings-dialog').showModal();
+  } catch (error) { showError(error); }
+});
+
+$('music-ratings-dialog').addEventListener('cancel', event => {
+  if (ratingImport?.running) { event.preventDefault(); ratingImport.stop = true; }
+});
+$('music-ratings-close').addEventListener('click', () => {
+  if (ratingImport?.running) ratingImport.stop = true;
+  else $('music-ratings-dialog').close();
+});
+$('music-ratings-apply').addEventListener('click', async () => {
+  if (!canImportRatings() || !ratingImport || ratingImport.scan !== folder.scan) return;
+  const job = ratingImport;
+  job.running = true;
+  $('music-ratings-apply').disabled = true;
+  $('music-ratings-close').textContent = 'Nach dieser Datei stoppen';
+  const failures = [];
+  let saved = 0;
+  for (const change of job.changes) {
+    if (job.stop) break;
+    const row = rows.get(change.id);
+    $('music-ratings-summary').textContent = 'Speichert ' + number.format(saved + failures.length + 1) +
+      ' / ' + number.format(job.changes.length) + ' · ' + row.file;
+    try {
+      const result = await request('write', {scan:job.scan, field:'rating', ...change});
+      Object.assign(row, result);
+      repaintRow(row.id, 'rating');
+      updateSidebarField(row.id, 'rating');
+      if (selected === row.id) updateExtras(row);
+      saved++;
+    } catch (error) {
+      failures.push(row.file + ' · ' + error.message);
+    }
+  }
+  job.running = false;
+  if (sort.key === 'rating') renderTable(true);
+  const remaining = job.changes.length - saved - failures.length;
+  const summary = number.format(saved) + ' MP3-Bewertungen gespeichert · ' +
+    number.format(failures.length) + ' Speicherfehler' + (remaining ? ' · ' + number.format(remaining) + ' nicht bearbeitet' : '');
+  $('music-ratings-summary').textContent = summary;
+  $('music-ratings-errors').textContent = failures.join('\n');
+  $('music-ratings-apply').hidden = true;
+  $('music-ratings-close').textContent = 'Schliessen';
+  message(summary, Boolean(failures.length));
+});
+
 function showRecent() {
   $('recent').hidden = !lastFolder;
   $('recent').title = lastFolder;
@@ -623,7 +851,7 @@ $('rows').addEventListener('mousedown', event => {
   const cell = event.target.closest('td');
   if (!cell?.dataset.field || gridEdit?.cell === cell) return;
   const position = { id:Number(cell.parentElement.dataset.id), key:cell.dataset.field };
-  if (!canEditCell(rows.get(position.id), position.key)) return;
+  if (position.key === 'rating' || !canEditCell(rows.get(position.id), position.key)) return;
   event.preventDefault();
   beginCellEdit(position);
 });
@@ -651,7 +879,12 @@ $('table-wrap').addEventListener('keydown', event => {
   const position = cell
     ? { id:Number(cell.parentElement.dataset.id), key:cell.dataset.field }
     : gridCursor && findCell(gridCursor) ? gridCursor : { id:displayed[0].id, key:activeColumns()[0][0] };
-  if (event.key === 'Enter') {
+  if (!edit && position.key === 'rating' && canEditCell(rows.get(position.id), 'rating') &&
+      /^[0-5]$|^Backspace$|^Delete$/.test(event.key)) {
+    event.preventDefault();
+    focusCell(position);
+    queueWrite(position.id, folder.scan, {field:'rating', value:/^[0-5]$/.test(event.key) ? event.key : '0'});
+  } else if (event.key === 'Enter') {
     if (edit && event.shiftKey && edit.input.tagName === 'TEXTAREA') return;
     event.preventDefault();
     if (edit) {
@@ -689,7 +922,7 @@ $('table-wrap').addEventListener('keydown', event => {
   }
 });
 async function quitTagdock() {
-  if (ending || bulkRunning) return;
+  if (ending || bulkRunning || ratingImport?.running) return;
   ending = true;
   scanRequest++;
   document.activeElement?.blur();
@@ -713,8 +946,9 @@ request('config').then(config => {
   fields = config.fields;
   const gridColumns = config.gridIds.map(id => ['extra:' + id,id]);
   editableFields = new Set([...fields,...gridColumns].map(([key]) => key));
+  editableFields.add('rating');
   canChoose = config.canChoose;
-  columns = [...fields, ...gridColumns, ['lock','Schreibgeschützt'], ['cover','Cover'], ['file','Dateiname'], ['path','Pfad']];
+  columns = [...fields, ['rating', 'Bewertung'], ...gridColumns, ['lock','Schreibgeschützt'], ['cover','Cover'], ['file','Dateiname'], ['path','Pfad']];
   $('recursive').checked = config.preferences?.['tagdock-recursive'] ?? $('recursive').checked;
   const saved = config.preferences?.['tagdock-columns'] ?? getSetting('tagdock-columns', defaults);
   if (Array.isArray(saved)) {

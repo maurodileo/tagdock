@@ -30,6 +30,8 @@
       </div>
       <div class="view-controls">
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Titel, Interpret, Album …" aria-label="Dateien suchen"></label>
+        <button id="music-ratings-open" title="Sterne aus einer exportierten Apple-Music-Mediathek in MP3-Tags speichern">Apple-Music-Sterne …</button>
+        <input id="music-ratings-file" type="file" accept=".xml,application/xml,text/xml" hidden>
         <button id="clean-open">Tags bereinigen …</button>
         <details id="column-picker">
           <summary>Spalten <span aria-hidden="true">⌄</span></summary>
@@ -42,6 +44,10 @@
       <h2>MP3-Ordner öffnen</h2>
       <p>Wähle einen Ordner, um seine Tags zu bearbeiten.</p>
       <button id="open-empty" class="primary">Ordner auswählen</button>
+    </div>
+    <div id="loading" class="intro" hidden>
+      <h2>Wird geladen …</h2>
+      <p id="loading-progress" role="status"></p>
     </div>
     <div id="table-wrap" tabindex="0" aria-label="Dateitabelle" hidden>
       <table><thead id="headers"></thead><tbody id="rows"></tbody></table>
@@ -63,6 +69,13 @@
       <button id="cancel-folder" type="button">Abbrechen</button><button class="primary">Öffnen</button>
     </div>
   </form>
+</dialog>
+<dialog id="music-ratings-dialog" aria-labelledby="music-ratings-title">
+  <h2 id="music-ratings-title">Apple-Music-Bewertungen importieren</h2>
+  <p>TagDock schreibt die Sterne aus der XML-Datei in die MP3-Tags der zugeordneten Titel. Bestehende TagDock-Bewertungen werden dabei überschrieben.</p>
+  <p id="music-ratings-summary" role="status"></p>
+  <pre id="music-ratings-errors"></pre>
+  <div class="dialog-actions"><button id="music-ratings-close">Schliessen</button><button id="music-ratings-apply" class="primary">In MP3-Tags speichern</button></div>
 </dialog>
 <dialog id="clean-dialog" aria-labelledby="clean-title">
   <h2 id="clean-title">Tags bereinigen</h2>

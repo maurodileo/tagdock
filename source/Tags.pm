@@ -134,6 +134,92 @@ sub frame_body {
     return $body;
 }
 
+# ID3v1 and the commonly used Winamp extension, in numeric order.
+my @genres = split /\|/, join '|',
+    'Blues|Classic Rock|Country|Dance|Disco|Funk|Grunge|Hip-Hop|Jazz|Metal',
+    'New Age|Oldies|Other|Pop|R&B|Rap|Reggae|Rock|Techno|Industrial',
+    'Alternative|Ska|Death Metal|Pranks|Soundtrack|Euro-Techno|Ambient|Trip-Hop|Vocal|Jazz+Funk',
+    'Fusion|Trance|Classical|Instrumental|Acid|House|Game|Sound Clip|Gospel|Noise',
+    'AlternRock|Bass|Soul|Punk|Space|Meditative|Instrumental Pop|Instrumental Rock|Ethnic|Gothic',
+    'Darkwave|Techno-Industrial|Electronic|Pop-Folk|Eurodance|Dream|Southern Rock|Comedy|Cult|Gangsta',
+    'Top 40|Christian Rap|Pop/Funk|Jungle|Native American|Cabaret|New Wave|Psychedelic|Rave|Showtunes',
+    'Trailer|Lo-Fi|Tribal|Acid Punk|Acid Jazz|Polka|Retro|Musical|Rock & Roll|Hard Rock',
+    'Folk|Folk-Rock|National Folk|Swing|Fast Fusion|Bebob|Latin|Revival|Celtic|Bluegrass',
+    'Avantgarde|Gothic Rock|Progressive Rock|Psychedelic Rock|Symphonic Rock|Slow Rock|Big Band|Chorus|Easy Listening|Acoustic',
+    'Humour|Speech|Chanson|Opera|Chamber Music|Sonata|Symphony|Booty Bass|Primus|Porn Groove',
+    'Satire|Slow Jam|Club|Tango|Samba|Folklore|Ballad|Power Ballad|Rhythmic Soul|Freestyle',
+    'Duet|Punk Rock|Drum Solo|A Cappella|Euro-House|Dance Hall|Goa|Drum & Bass|Club-House|Hardcore',
+    'Terror|Indie|BritPop|Negerpunk|Polsk Punk|Beat|Christian Gangsta Rap|Heavy Metal|Black Metal|Crossover',
+    'Contemporary Christian|Christian Rock|Merengue|Salsa|Thrash Metal|Anime|JPop|SynthPop';
+
+sub genre_name {
+    my ($code) = @_;
+    return 'Remix' if $code eq 'RX';
+    return 'Cover' if $code eq 'CR';
+    return $genres[$code] if $code =~ /\A[0-9]{1,3}\z/ && $code < @genres;
+    return undef;
+}
+
+sub display_genre {
+    my ($value) = @_;
+    return join ' / ', map {
+        my $part = $_;
+        my @labels;
+        if (defined(my $label = genre_name($part))) {
+            $part = $label;
+        } else {
+            while ($part =~ s/\A\(([0-9]{1,3}|RX|CR)\)//) {
+                my $code = $1;
+                push @labels, genre_name($code) // "($code)";
+            }
+            $part =~ s/\A\(\(/(/;
+        }
+        push @labels, $part if length $part;
+        my %seen;
+        join ' / ', grep { !$seen{lc $_}++ } @labels;
+    } split /\0+/, $value;
+}
+
+my $rating_owner = 'tagdock@localhost';
+my @rating_bytes = (0, 1, 64, 128, 196, 255);
+
+sub rating_parts {
+    my ($body) = @_;
+    return unless defined $body;
+    my $separator = index($body,"\0");
+    return if $separator < 0 || $separator + 1 >= length($body);
+    return (substr($body,0,$separator),ord substr($body,$separator+1,1),substr($body,$separator+2));
+}
+
+sub describe_rating {
+    my ($tag) = @_;
+    my $fallback = 0;
+    my $id = $tag->{major} == 2 ? 'POP' : 'POPM';
+    for my $frame (@{$tag->{frames}}) {
+        next unless $frame->[0] eq $id;
+        my ($owner,$byte) = rating_parts(frame_body($frame->[1],$tag->{major},$frame->[3],$tag->{flags}));
+        next unless defined $owner;
+        my $stars = $byte == 0 ? 0 : 1 + scalar grep { $byte >= $_ } (33,96,162,226);
+        return ($stars, 1) if lc($owner) eq $rating_owner;
+        $fallback ||= $stars unless $owner =~ /serato/i;
+    }
+    return ($fallback, 0);
+}
+
+sub set_rating {
+    my ($tag,$value) = @_;
+    die 'Bewertung muss zwischen 0 und 5 Sternen liegen.' unless $value =~ /\A[0-5]\z/;
+    for my $frame (@{$tag->{frames}}) {
+        next unless $frame->[0] eq 'POPM';
+        my ($owner,undef,$counter) = rating_parts(frame_body($frame->[1],$tag->{major},$frame->[3],0));
+        next unless defined $owner && lc($owner) eq $rating_owner;
+        die 'Die Bewertung ist geschützt oder speziell kodiert.' if $frame->[3] || $frame->[2] & ($tag->{major} == 3 ? 0x20 : 0x10);
+        $frame->[1] = "$owner\0" . chr($rating_bytes[$value]) . $counter;
+        return;
+    }
+    push @{$tag->{frames}}, ['POPM',"$rating_owner\0" . chr($rating_bytes[$value]),0,0];
+}
+
 sub text_value {
     my ($body,$kind) = @_;
     return '' unless length($body);
@@ -155,6 +241,7 @@ sub text_value {
     }
     my $value = decode($codec,$body);
     $value =~ s/\x{0}+\z//;
+    return display_genre($value) if $kind eq 'genre';
     $value =~ s/\x{0}+/ \/ /g;
     return $value;
 }
@@ -181,7 +268,7 @@ sub legacy_values {
     my $track = ord substr($tail,126,1);
     $values{track} = "$track" if substr($tail,125,1) eq "\0" && $track;
     my $genre = ord substr($tail,127,1);
-    $values{genre} = "($genre)" if $genre != 255;
+    $values{genre} = genre_name("$genre") // "($genre)" if $genre != 255;
     return %values;
 }
 
@@ -211,6 +298,8 @@ sub describe {
             last;
         }
     }
+    my ($stars,$own_rating) = describe_rating($tag);
+    $values{rating} = "$stars";
     my ($selected_cover,$selected_mime,$has_other,$has_front);
     for my $frame (@$frames) {
         next unless $frame->[0] eq ($major == 2 ? 'PIC' : 'APIC');
@@ -256,7 +345,7 @@ sub describe {
         }
     }
     my $readonly = $major == 2 || $flags ? 1 : 0;
-    return ({ lockedGrid => \%locked_grid, values => \%values, cover => defined $selected_cover ? 1 : 0,
+    return ({ ownRating => $own_rating, lockedGrid => \%locked_grid, values => \%values, cover => defined $selected_cover ? 1 : 0,
         hasImage => $has_other ? 1 : 0, front => $has_front ? 1 : 0, readOnly => $readonly, extra => \@extra }, $selected_mime, $selected_cover);
 }
 
@@ -321,6 +410,8 @@ sub update {
             push @keep,[$id,$body,0,0];
         }
         $tag->{frames}=\@keep;
+    } elsif ($name eq 'rating') {
+        set_rating($tag,$value);
     } elsif ($name eq 'cover') {
         my @new;
         for my $frame (@{$tag->{frames}}) {
@@ -348,6 +439,7 @@ sub update {
             }
             if ($name eq 'genre') {
                 my ($number) = $value =~ /\A\(?([0-9]{1,3})\)?\z/;
+                ($number) = grep { lc($genres[$_]) eq lc($value) } 0..$#genres unless defined $number;
                 substr($tail,127,1) = chr(defined $number && $number <= 255 ? $number : 255);
             }
         }

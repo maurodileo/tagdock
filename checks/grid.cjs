@@ -53,10 +53,13 @@ class Element {
   contains(el) { return Boolean(el && (el === this || this.children.some(child => child.contains(el)))); }
   addEventListener(type, cb) { (this.listeners[type] ||= []).push(cb); }
   emit(type, props = {}, bubbles = true) {
-    const event = {target:this, preventDefault() { this.defaultPrevented = true; }, ...props};
+    const event = {target:this, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.propagationStopped = true; }, ...props};
     const listeners = [this];
     if (bubbles) for (let node = this.parentElement; node; node = node.parentElement) listeners.push(node);
-    for (const node of listeners) for (const callback of node.listeners[type] || []) callback(event);
+    for (const node of listeners) {
+      for (const callback of node.listeners[type] || []) callback(event);
+      if (event.propagationStopped) break;
+    }
     return event;
   }
   focus() {
@@ -140,7 +143,23 @@ const run = code => vm.runInContext(code, context);
   for (let i=0; i<1000 && !run('fields.length'); i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(run('fields.length'), $('status').textContent);
   for (let i=0; i<1000 && !$('rows').children.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  await run(`startImport({folder:${JSON.stringify(path.resolve(process.argv[3]))}})`);
+  let releaseBatch, expectBatch;
+  const waitingForBatch = new Promise(resolve => expectBatch = resolve);
+  const batchGate = new Promise(resolve => releaseBatch = resolve);
+  context.fetch = async (resource, init) => {
+    if (resource === 'batch') {
+      expectBatch();
+      await batchGate;
+    }
+    return realFetch(resource, init);
+  };
+  const importing = run(`startImport({folder:${JSON.stringify(path.resolve(process.argv[3]))}})`);
+  await waitingForBatch;
+  assert.equal($('table-wrap').hidden, true);
+  assert.equal($('loading').hidden, false);
+  releaseBatch();
+  await importing;
+  context.fetch = realFetch;
   assert.ok($('rows').children.length, $('status').textContent);
   function cell(row, key) { return $('rows').children[row].children.find(td => td.dataset.field === key); }
   function click(el) {
@@ -154,6 +173,9 @@ const run = code => vm.runInContext(code, context);
     assert.equal(run('gridEdit.key'), key);
     return run('gridEdit.input');
   }
+  assert.equal(cell(0,'genre').textContent, 'Techno');
+  assert.equal($('table-wrap').hidden, false);
+  assert.equal($('loading').hidden, true);
   const titleA = cell(0,'title');
   const albumA = cell(0,'album');
   const coverA = cell(0,'cover').firstElementChild;
@@ -274,6 +296,35 @@ const run = code => vm.runInContext(code, context);
     assert.equal(cell(0,key).textContent,'–');
   }
   run(`visible=new Set(${JSON.stringify(prevColumns)});renderHeaders();renderTable(true)`);
+  run("visible.add('rating');renderHeaders();renderTable(true)");
+  const rating = cell(0, 'rating').firstElementChild;
+  rating.children[2].emit('click');
+  await run('writeQueue');
+  assert.deepEqual([...rating.children].slice(0, 5).map(button => button.classList.contains('rated')), [true,true,true,false,false]);
+  await run(`startImport({folder:${JSON.stringify(path.resolve(process.argv[3]))}})`);
+  const reloaded = cell(0, 'rating').firstElementChild;
+  assert.equal(reloaded.children[2].getAttribute('aria-pressed'), 'true');
+  reloaded.children[5].emit('click');
+  await run('writeQueue');
+  assert.ok([...reloaded.children].slice(0, 5).every(button => !button.classList.contains('rated')));
+  const result = await run("request('details',{id:displayed[0].id,scan:folder.scan})");
+  assert.equal(result.values.rating, '0');
+  // Stage an XML-derived rating over an existing TagDock rating and write it to disk.
+  const ratingRow = run('displayed[0]');
+  const ratingPath = JSON.stringify(ratingRow.path);
+  run(`ratingImport = {scan:folder.scan, running:false, stop:false, ...planRatingImport(
+    new Map([[musicPath(${ratingPath}), '5']]), new Set())}`);
+  assert.equal(run('ratingImport.changes.length'), 1);
+  $('music-ratings-apply').emit('click');
+  while (run('ratingImport.running')) await new Promise(resolve => setTimeout(resolve, 10));
+  const persisted = await run("request('details',{id:displayed[0].id,scan:folder.scan})");
+  assert.equal(persisted.values.rating, '5');
+  assert.equal(persisted.ownRating, 1);
+  await assert.rejects(run("request('write',{id:displayed[0].id,scan:folder.scan,field:'rating',value:'1',stamp:ratingImport.changes[0].stamp})"),
+    /seit dem Einlesen geändert/);
+  await run(`startImport({folder:${JSON.stringify(path.resolve(process.argv[3]))}})`);
+  assert.equal(run('displayed[0].values.rating'), '5');
+  assert.equal(run(`planRatingImport(new Map([[musicPath(${ratingPath}), '5']]), new Set()).changes.length`), 0);
   const originalCover = cell(0,'cover').firstElementChild;
   const coverData = fs.readFileSync('checks/cover.png').toString('base64');
   run(`queueWrite(displayed[0].id, folder.scan, {field:'cover', image:${JSON.stringify(coverData)}})`);

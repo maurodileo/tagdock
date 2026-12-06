@@ -142,3 +142,28 @@ dialog h2 { margin:0 0 15px; }
 #hits-files { overflow:auto; }
 #hits-files div { display:grid; gap:2px; padding:7px 0; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
 #hits-files span { color:var(--muted); white-space:pre-wrap; }
+
+.rating { display: inline-flex; align-items: center; }
+.rating button {
+  padding: 0;
+  width: 21px;
+  height: 25px;
+  border: 0;
+  background: transparent;
+  color: #c6b7fb;
+  font: inherit;
+  font-size: 17px;
+}
+.rating button:last-child { color: inherit; margin-left: 3px; }
+.rating button:not(:disabled):hover, .rating button:focus-visible { background: #39334c; }
+.rating button:disabled { opacity: .65; }
+.rating button.rating-star {
+  color: transparent;
+  -webkit-text-stroke: .7px #9290ac;
+}
+.rating button.rating-star.rated {
+  color: #d3c6ff;
+  -webkit-text-stroke: 0;
+}
+#music-ratings-errors { max-height: 220px; overflow: auto; white-space: pre-wrap; }
+#music-ratings-errors:empty { display: none; }

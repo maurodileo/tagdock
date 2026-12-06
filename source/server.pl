@@ -242,6 +242,12 @@ sub route {
         }
         my $value = $data->{value} // '';
         die 'Ungültiger Tag-Wert.' if ref($value) || $value =~ /\0/ || length($value) > 100000;
+        if ($name eq 'rating' && exists $data->{stamp}) {
+            my ($row) = file_details($id,1);
+            die 'Die Datei ist schreibgeschützt.' if $row->{readOnly} || $row->{protectedFile};
+            die 'Die Datei wurde seit dem Einlesen geändert. Bitte lade den Ordner nochmals.'
+                unless ($row->{stamp} // '') eq $data->{stamp};
+        }
         Tags::update($files[$id],$name,$value,$image,$mime);
         ($result) = file_details($id,1);
     } elsif ($path eq 'cleanup-start') {

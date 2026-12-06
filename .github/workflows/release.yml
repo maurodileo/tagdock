@@ -1,4 +1,4 @@
-name: Release TagDock v1.0.0
+name: Release TagDock v1.0.1
 on:
   push:
     branches: [main]
@@ -25,5 +25,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv Tagdock-Mac.zip TagDock-v1.0.0-macOS-arm64.zip
-          gh release create v1.0.0 TagDock-v1.0.0-macOS-arm64.zip --target "$GITHUB_SHA" --title "TagDock v1.0.0" --notes "Stable baseline for Apple silicon Macs running macOS 12 or later. Download the app ZIP, extract it, and open Tagdock.app."
+          mv Tagdock-Mac.zip TagDock-v1.0.1-macOS-arm64.zip
+          gh release create v1.0.1 TagDock-v1.0.1-macOS-arm64.zip --target "$GITHUB_SHA" --title "TagDock v1.0.1" --notes-file CHANGELOG.md
