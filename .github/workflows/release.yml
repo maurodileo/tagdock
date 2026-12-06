@@ -10,11 +10,11 @@ jobs:
   release:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Build and verify the arm64 app
         run: |
           python3 native/build_bundle.py
-          lipo -verify_arch arm64 build/Tagdock.app/Contents/MacOS/Tagdock
+          lipo build/Tagdock.app/Contents/MacOS/Tagdock -verify_arch arm64
           unzip -t Tagdock-Mac.zip
           python3 checks/make_fixtures.py
           python3 checks/run-grid.py
