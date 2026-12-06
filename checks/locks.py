@@ -3,7 +3,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 with tempfile.TemporaryDirectory() as temp:
-    root=Path(temp)
+    root=Path(temp).resolve()
     sample=Path('checks/original/a.mp3')
     for name in ['ok','permission','hardlink','broken','old']:
         shutil.copy(sample,root/(name+'.mp3'))
@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as temp:
     os.link(root/'hardlink.mp3',root/'linked.mp3')
     (root/'broken.mp3').write_bytes(b'ID3')
     (root/'old.mp3').write_bytes(b'ID3\x02'+bytes(6)+b'\xff\xfb'+bytes(150))
-    p=subprocess.Popen(['perl','build/Tagdock.app/Contents/Resources/server.pl'],stdout=subprocess.PIPE,text=True)
+    p=subprocess.Popen(['perl','build/Tagdock.app/Contents/Resources/server.pl'],env={**os.environ, "HOME": temp, "TAGDOCK_NO_OPEN": "1"}, stdout=subprocess.PIPE,text=True)
     try:
         url=p.stdout.readline().strip()
         def req(route,**data):

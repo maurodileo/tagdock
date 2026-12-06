@@ -1,5 +1,6 @@
 """Exercise bulk actions through the bundled Perl server with independent MP3 fixtures."""
 import json, shutil, struct, subprocess, tempfile
+import os
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -19,7 +20,7 @@ sample=Path('checks/original/a.mp3').read_bytes()
 start=10+sum(c << shift for c,shift in zip(sample[6:10],(21,14,7,0)))
 audio=sample[start:-128] if sample[-128:-125]==b'TAG' else sample[start:]
 with tempfile.TemporaryDirectory() as td:
-    root=Path(td)/'Musik';root.mkdir()
+    root=Path(td).resolve()/'Musik';root.mkdir()
     originals={}
     for v in (3,4):
         enc=b'\0' if v==3 else b'\3'
@@ -34,7 +35,7 @@ with tempfile.TemporaryDirectory() as td:
     tail=b'TAG'+b'Titel'.ljust(30,b'\0')+bytes(64)+b'Kommentar'.ljust(28,b'\0')+b'\0\x06\x11'
     assert len(tail)==128
     (root/'legacy.mp3').write_bytes(audio+tail)
-    proc=subprocess.Popen(['perl','build/Tagdock.app/Contents/Resources/server.pl'],stdout=subprocess.PIPE,text=True)
+    proc=subprocess.Popen(['perl','build/Tagdock.app/Contents/Resources/server.pl'],env={**os.environ, "HOME": td, "TAGDOCK_NO_OPEN": "1"}, stdout=subprocess.PIPE,text=True)
     try:
         url=proc.stdout.readline().strip()
         def req(route,**args):

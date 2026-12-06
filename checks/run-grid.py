@@ -1,9 +1,10 @@
+import os
 from pathlib import Path
 import base64,json,shutil,subprocess,tempfile,urllib.request
 with tempfile.TemporaryDirectory() as tmp:
-    fixture=Path(tmp)/'music'
+    fixture=Path(tmp).resolve()/'music'
     shutil.copytree('checks/original',fixture)
-    with subprocess.Popen(['perl','source/server.pl'],stdout=subprocess.PIPE,text=True) as server:
+    with subprocess.Popen(['perl','source/server.pl'],env={**os.environ, "HOME": tmp, "TAGDOCK_NO_OPEN": "1"}, stdout=subprocess.PIPE,text=True) as server:
         try:
             url=server.stdout.readline().strip()
             origin='/'.join(url.split('/')[:3])
