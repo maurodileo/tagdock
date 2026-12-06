@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tagdock</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">♫</span><strong>Tagdock</strong></div>
+  <div class="open-controls">
+    <button id="open" class="primary"><span aria-hidden="true">＋</span> Ordner öffnen</button>
+    <button id="recent" hidden></button>
+    <label class="checkbox"><input id="recursive" type="checkbox" checked> Unterordner einbeziehen</label>
+  </div>
+  <button id="quit" class="quiet">Beenden</button>
+</header>
+<main>
+  <aside id="inspector" aria-label="Tags bearbeiten">
+    <div class="panel-heading"><h2>Tag-Editor</h2><span class="save-indicator">Autosave</span></div>
+    <div id="editor"></div>
+  </aside>
+  <section class="library" aria-label="MP3-Dateien">
+    <div class="library-top">
+      <div class="location">
+        <h1 id="folder-name">Musikordner</h1>
+        <p id="folder-path">Noch kein Ordner geöffnet</p>
+      </div>
+      <div class="view-controls">
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Titel, Interpret, Album …" aria-label="Dateien suchen"></label>
+        <button id="clean-open">Tags bereinigen …</button>
+        <details id="column-picker">
+          <summary>Spalten <span aria-hidden="true">⌄</span></summary>
+          <div id="column-options"></div>
+        </details>
+      </div>
+    </div>
+    <div id="intro" class="intro">
+      <div class="empty-icon" aria-hidden="true">♫</div>
+      <h2>MP3-Ordner öffnen</h2>
+      <p>Wähle einen Ordner, um seine Tags zu bearbeiten.</p>
+      <button id="open-empty" class="primary">Ordner auswählen</button>
+    </div>
+    <div id="table-wrap" tabindex="0" aria-label="Dateitabelle" hidden>
+      <table><thead id="headers"></thead><tbody id="rows"></tbody></table>
+      <p id="no-results" hidden>Keine passenden Dateien.</p>
+    </div>
+
+  </section>
+</main>
+<footer>
+  <div id="status" role="status">Bereit</div>
+  <div id="count"></div>
+</footer>
+<dialog id="folder-dialog">
+  <form id="folder-form">
+    <h2>Ordner öffnen</h2>
+    <label for="folder-input">Ordnerpfad</label>
+    <input id="folder-input" required placeholder="/Users/…/Music">
+    <div class="dialog-actions">
+      <button id="cancel-folder" type="button">Abbrechen</button><button class="primary">Öffnen</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="clean-dialog" aria-labelledby="clean-title">
+  <h2 id="clean-title">Tags bereinigen</h2>
+  <p id="clean-scope"></p>
+  <label>Aktion <select id="clean-mode"><option value="remove">Felder vollständig entfernen</option><option value="clear">Nur Inhalte leeren</option></select></label>
+  <p>Die Vorschau gilt für alle geladenen MP3s. Serato-Daten und geschützte Felder sind gesperrt. Bei ID3v1 werden die festen Speicherplätze geleert.</p>
+  <div id="clean-list"></div>
+  <p id="clean-summary" role="status"></p>
+  <pre id="clean-report" hidden></pre>
+  <div class="dialog-actions"><button id="clean-close">Schliessen</button><button id="clean-go" class="primary" disabled>Auswahl prüfen</button></div>
+</dialog>
+<dialog id="hits-dialog" aria-labelledby="hits-title">
+  <h2 id="hits-title"></h2><p id="hits-tip"></p>
+  <label id="hits-filter-label">Wert auswählen <select id="hits-filter"></select></label>
+  <div id="hits-files"></div>
+  <div class="dialog-actions"><button id="hits-close">Schliessen</button><button id="hits-apply" class="primary">Zur Auswahl hinzufügen</button></div>
+</dialog>
+</body>
+</html>

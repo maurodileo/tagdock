@@ -1,0 +1,7 @@
+/build/
+/checks/original/
+/checks/music/
+__pycache__/
+.DS_Store
+*.zip
+*.[mM][pP]3
