@@ -7,6 +7,7 @@ use Fcntl qw(SEEK_SET SEEK_END);
 use File::Basename qw(dirname);
 use File::Temp qw(tempfile tempdir);
 use IO::Handle;
+use Time::HiRes ();
 
 our @FIELDS = (
     ['title','Titel','TIT2','TT2'], ['artist','Interpret','TPE1','TP1'],
@@ -372,14 +373,64 @@ sub set_frame {
     $tag->{frames} = \@frames;
 }
 
+# These ID3v2.2 frame payloads have an equivalent ID3v2.4 representation.
+my %v22_ids = qw(
+    CNT PCNT COM COMM GEO GEOB MCI MCDI POP POPM SLT SYLT
+    UFI UFID ULT USLT
+    TAL TALB TBP TBPM TCM TCOM TCO TCON TCR TCOP TDY TDLY
+    TEN TENC TXT TEXT TFT TFLT TT1 TIT1 TT2 TIT2 TT3 TIT3
+    TKE TKEY TLA TLAN TLE TLEN TMT TMED TOA TOPE TOF TOFN
+    TOL TOLY TOR TDOR TOT TOAL TP1 TPE1 TP2 TPE2 TP3 TPE3
+    TP4 TPE4 TPA TPOS TPB TPUB TRC TSRC TRD TDRC TRK TRCK
+    TSS TSSE TXX TXXX TYE TDRC
+    WAF WOAF WAR WOAR WAS WOAS WCM WCOM WCP WCOP WPB WPUB WXX WXXX
+    TCP TCMP TSA TSOA TSP TSOP TST TSOT TS2 TSO2 TSC TSOC
+);
+
+sub v22_upgrade {
+    my ($tag) = @_;
+    die 'Nur ID3v2.2 ohne besondere Header-Flags kann umgestellt werden.'
+        unless $tag->{major} == 2 && !$tag->{flags} && !$tag->{revision};
+    my @frames;
+    my (%single,%omitted);
+    for my $frame (@{$tag->{frames}}) {
+        my ($id,$body) = @$frame;
+        my $target = $v22_ids{$id};
+        if ($id eq 'PIC') {
+            my $format = length($body) >= 6 ? substr($body,1,3) : '';
+            my %mime = (JPG=>'image/jpeg',PNG=>'image/png','-->'=>'-->');
+            if (exists $mime{$format} && ord(substr($body,0,1)) <= 1) {
+                $body = substr($body,0,1) . $mime{$format} . "\0" . substr($body,4);
+                $target = 'APIC';
+            }
+        } elsif ($id eq 'TCO') {
+            my $genre = text_value($body,'genre');
+            $body = "\3" . encode('UTF-8',$genre);
+        } elsif ($id eq 'TYE' || $id eq 'TOR' || $id eq 'TRD') {
+            $target = undef unless text_value($body,'other') =~ /\A[0-9]{4}\z/;
+        }
+        if (!defined($target) || ($target =~ /^T/ && $target ne 'TXXX' && $single{$target}++)) {
+            $omitted{$id}++;
+            next;
+        }
+        push @frames, [$target,$body,0,0];
+    }
+    return { %$tag, major=>4, frames=>\@frames, omitted=>[sort keys %omitted] };
+}
+
 sub update {
-    my ($path,$name,$value,$image,$mime) = @_;
+    my ($path,$name,$value,$image,$mime,$expected_stamp,$convert) = @_;
     die 'Verknüpfte Dateien können nicht bearbeitet werden.' if -l $path;
     open my $input, '<:raw', $path or die "Datei kann nicht geöffnet werden: $!";
     my @before = stat($input);
+    if (defined $expected_stamp) {
+        my @current = Time::HiRes::stat($input);
+        die 'Die Datei wurde seit der Vorschau verändert.' unless join('/',@current[0,1,7,9,10]) eq $expected_stamp;
+    }
     die 'Verknüpfte Dateien können nicht bearbeitet werden.' if $before[3] > 1;
     die 'Die Datei ist schreibgeschützt.' unless -w $path && ($before[2]&0222);
     my $tag = read_tag($input);
+    $tag = v22_upgrade($tag) if $convert;
     die 'Dieser ID3-Tag hat eine ältere Version oder besondere Header-Flags und ist schreibgeschützt.' if $tag->{major} == 2 || $tag->{flags};
     die 'Besondere ID3-Revision oder signierter Tag.' if $tag->{revision} || grep { $_->[0] eq 'SIGN' } @{$tag->{frames}};
     if (!$tag->{major}) {
@@ -391,7 +442,9 @@ sub update {
         set_frame($tag,$_,$legacy{$_}) for keys %legacy;
     }
     my $tail = $tag->{tail};
-    if ($name =~ /\Aextra:(.+)\z/ && $grid_id{$1}) {
+    if ($convert) {
+        # Converted frames already contain the complete new tag.
+    } elsif ($name =~ /\Aextra:(.+)\z/ && $grid_id{$1}) {
         my $id=$1;
         die 'Diese Datei ist geschützt.' if $tag->{revision} || grep { $_->[0] eq 'SIGN' } @{$tag->{frames}};
         my @keep;
@@ -479,6 +532,23 @@ sub update {
         $output->flush or die "Datei konnte nicht geschrieben werden: $!";
         $output->sync or die "Datei konnte nicht synchronisiert werden: $!";
         close $output or die "Datei konnte nicht abgeschlossen werden: $!";
+        if ($convert) {
+            open my $verify,'<:raw',$temp or die 'Die neue Datei konnte nicht geprüft werden.';
+            my $check = read_tag($verify);
+            die 'Die Tag-Prüfung ist fehlgeschlagen.' unless $check->{major} == 4 &&
+                $check->{offset} == 10 + length($data) &&
+                $check->{size} - $check->{offset} == $tag->{size} - $tag->{offset};
+            seek($verify,10,SEEK_SET) or die 'Tag konnte nicht geprüft werden.';
+            die 'Die Tag-Prüfung ist fehlgeschlagen.' unless take($verify,length($data)) eq $data;
+            seek($input,$tag->{offset},SEEK_SET) or die 'Original konnte nicht geprüft werden.';
+            my $remaining = $tag->{size} - $tag->{offset};
+            while ($remaining) {
+                my $length = $remaining > 1024*1024 ? 1024*1024 : $remaining;
+                die 'Die Audiodaten stimmen nicht mit dem Original überein.'
+                    unless take($verify,$length) eq take($input,$length);
+                $remaining -= $length;
+            }
+        }
         my @now = lstat $path;
         die 'Die Datei wurde während der Bearbeitung verändert.' if !@now || grep { $now[$_] != $before[$_] } (0,1,7,9,10);
         rename $temp,$path or die "Datei konnte nicht ersetzt werden: $!";

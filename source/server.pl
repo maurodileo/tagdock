@@ -5,7 +5,9 @@ use utf8;
 use FindBin;
 use lib $FindBin::Bin;
 use Tags;
+use AudioInfo;
 use Cleanup;
+use McpSetup;
 use File::Spec;
 use POSIX qw(strftime);
 use File::Temp qw(tempdir);
@@ -33,6 +35,9 @@ my $directory = '';
 my (@files, @warnings);
 my $scan = 0;
 my $preferences_dir = $^O eq 'darwin' && $ENV{HOME} ? "$ENV{HOME}/Library/Application Support/Tagdock" : '';
+my $can_setup_mcp = $^O eq 'darwin' && $ENV{HOME} &&
+    $FindBin::Bin =~ m{[.]app/Contents/Resources\z} &&
+    $FindBin::Bin !~ m{/(?:AppTranslocation|Volumes)/};
 my $preferences = {};
 if (length($preferences_dir) && open(my $saved,'<:raw',"$preferences_dir/preferences.json")) {
     local $/;
@@ -73,13 +78,13 @@ sub start_scan {
         find({ no_chdir=>1, wanted=>sub {
             my $path = $File::Find::name;
             if (-d $path && $path ne $root && -f "$path/.tagdock-backup") { $File::Find::prune=1; return; }
-            push @found,$path if $path =~ /\.mp3\z/i && !-l $path && -f $path;
+            push @found,$path if AudioInfo::format($path) && !-l $path && -f $path;
         } }, $root);
     } else {
         opendir my $dh,$root or die "Ordner konnte nicht geöffnet werden: $!";
         for my $name (readdir $dh) {
             my $path = "$root/$name";
-            push @found,$path if $name =~ /\.mp3\z/i && !-l $path && -f $path;
+            push @found,$path if AudioInfo::format($name) && !-l $path && -f $path;
         }
         closedir $dh;
     }
@@ -105,7 +110,7 @@ sub mac_flags {
 }
 
 sub lock_reason {
-    my ($path,$fh,$tag,$flags)=@_;
+    my ($path,$fh,$tag,$flags,$allow_v22)=@_;
     my @file=stat $fh;
     my $parent=dirname($path);
     my @parent=stat $parent;
@@ -123,7 +128,7 @@ sub lock_reason {
     push @reasons,'Keine Schreibberechtigung für die Datei. Im Finder unter ⌘I → «Teilen & Zugriffsrechte» für deinen Benutzer «Lesen & Schreiben» prüfen.' unless -w $path && ($file[2]&0222);
     push @reasons,'Der übergeordnete Ordner erlaubt das Ersetzen der Datei nicht. Seine Zugriffsrechte im Finder prüfen oder eine Kopie in einem beschreibbaren Ordner öffnen.' unless @parent && -w $parent && -x $parent && ($parent[2]&0222);
     push @reasons,'Mehrere Hardlinks verweisen auf diese Datei. Eine eigenständige Kopie anlegen und die Kopie bearbeiten.' if $file[3]>1;
-    push @reasons,'ID3v2.2: Tagdock liest diese ältere Tag-Version. Zum Bearbeiten eine Kopie mit einem Tag-Editor als ID3v2.3 oder ID3v2.4 speichern und die Serato-Daten der Kopie prüfen.' if $tag->{major}==2;
+    push @reasons,'ID3v2.2: Tagdock liest diese ältere Tag-Version. Zum Bearbeiten eine Kopie mit einem Tag-Editor als ID3v2.3 oder ID3v2.4 speichern und die Serato-Daten der Kopie prüfen.' if $tag->{major}==2 && !$allow_v22;
     push @reasons,sprintf('Besondere ID3-Header-Flags (0x%02X). Tagdock schützt diese Tag-Struktur. Zur Bearbeitung die Tags einer Kopie neu schreiben und anschliessend prüfen.',$tag->{flags}) if $tag->{flags};
     push @reasons,'Besondere ID3-Revision oder signierter Tag. Tagdock schützt diese Struktur. Das Original aufbewahren und eine Kopie in einem passenden Tag-Editor prüfen.' if $tag->{revision} || grep {$_->[0] eq 'SIGN'} @{$tag->{frames}};
     return join("\n",@reasons);
@@ -133,7 +138,11 @@ sub file_details {
     my ($id,$details,$flags) = @_;
     my $path = $files[$id];
     my $row = { id=>$id, file=>decode('UTF-8',basename($path)), path=>decode('UTF-8',$path),
-        values=>{}, cover=>0, hasImage=>0, readOnly=>1, extra=>[] };
+        values=>{}, cover=>0, hasImage=>0, readOnly=>1, extra=>[], fileFormat=>AudioInfo::format($path) };
+    if ($row->{fileFormat} ne 'MP3') {
+        $row->{lockReason} = 'Für dieses Format zeigt TagDock Dateiformat und Datenrate an. Die Tag-Bearbeitung ist für MP3 verfügbar.';
+        return ($row,undef,undef);
+    }
     my ($mime,$image);
     eval {
         die 'Verknüpfte Dateien können nicht bearbeitet werden.' if -l $path;
@@ -148,7 +157,11 @@ sub file_details {
         my $result;
         ($result,$mime,$image) = Tags::describe($tag,$details);
         $row->{$_} = $result->{$_} for keys %$result;
-        $row->{lockReason}=lock_reason($path,$fh,$tag,$flags // mac_flags($path)) if $details;
+        if ($details) {
+            $flags //= mac_flags($path);
+            $row->{lockReason}=lock_reason($path,$fh,$tag,$flags);
+            $row->{upgradeAvailable}=$tag->{major} == 2 && !lock_reason($path,$fh,$tag,$flags,1) ? 1 : 0;
+        }
         $row->{readOnly}=1 if $row->{lockReason};
         1;
     } or do {
@@ -193,8 +206,14 @@ sub route {
     die 'Unbekannte Anfrage.' unless $method eq 'POST';
     my $result;
     if ($path eq 'config') {
-        $result = { gridIds=>\@Tags::GRID_IDS, fields=>[map { [$_->[0],$_->[1]] } @Tags::FIELDS], preferences=>$preferences, canChoose=>$^O eq 'darwin' ? 1 : 0,
+        $result = { gridIds=>\@Tags::GRID_IDS, fields=>[map { [$_->[0],$_->[1]] } @Tags::FIELDS], preferences=>$preferences, canSetupMcp=>$can_setup_mcp ? 1 : 0, canChoose=>$^O eq 'darwin' ? 1 : 0,
             current=>($scan ? { folder=>decode('UTF-8',$directory), total=>scalar(@files), scan=>$scan, warnings=>\@warnings } : undef) };
+    } elsif ($path eq 'setup-mcp') {
+        die 'Lege TagDock zuerst in deinen Programme-Ordner.' unless $can_setup_mcp;
+        die 'Der geöffnete Ordner wurde gewechselt.' unless $scan && ($data->{scan}//'') eq "$scan";
+        my $config_dir = $ENV{CODEX_HOME} || "$ENV{HOME}/.codex";
+        $result = McpSetup::register($config_dir,decode('UTF-8',"$FindBin::Bin/tagdock-mcp.pl"),decode('UTF-8',$directory));
+        $result->{backup} = decode('UTF-8',$result->{backup}) if $result->{backup};
     } elsif ($path eq 'preferences') {
         my $key = $data->{key} // '';
         my $value = $data->{value};
@@ -215,15 +234,16 @@ sub route {
     } elsif ($path eq 'open') {
         my $folder = $data->{choose} ? choose_folder() : encode('UTF-8',$data->{folder}//'');
         $result = length($folder) ? start_scan($folder,$data->{recursive}) : {cancelled=>1};
-    } elsif ($path eq 'batch') {
+    } elsif ($path eq 'batch' || $path eq 'audio-info') {
         die 'Ordner wurde inzwischen gewechselt.' unless ($data->{scan}//'') eq "$scan";
         my $from = $data->{from};
         die 'Ungültiger Dateibereich.' unless defined $from && $from =~ /\A[0-9]+\z/ && $from <= @files;
         my $end = $from+120 < @files ? $from+120 : scalar @files;
         my @rows;
-        my $flags=mac_flags(@files[$from..$end-1]);
+        my $flags=$path eq 'batch' ? mac_flags(@files[$from..$end-1]) : undef;
         for my $i ($from..$end-1) {
-            my ($row) = file_details($i,1,$flags);
+            my ($row) = $path eq 'batch' ? file_details($i,1,$flags) : ({id=>$i});
+            $row->{bitrate} = AudioInfo::bitrate($files[$i]) if $path eq 'audio-info' || $data->{bitrate};
             push @rows,$row;
         }
         $result = { rows=>\@rows, next=>$end };
@@ -231,6 +251,7 @@ sub route {
         ($result) = file_details(file_id($data),1);
     } elsif ($path eq 'write') {
         my $id = file_id($data);
+        die 'Nur MP3-Tags können bearbeitet werden.' unless AudioInfo::format($files[$id]) eq 'MP3';
         my $name = $data->{field} // '';
         my ($image,$mime);
         if ($name eq 'cover' && defined $data->{image}) {
@@ -250,6 +271,36 @@ sub route {
         }
         Tags::update($files[$id],$name,$value,$image,$mime);
         ($result) = file_details($id,1);
+    } elsif ($path eq 'upgrade-id3') {
+        my $id = file_id($data);
+        my $file = $files[$id];
+        die 'Nur MP3-Tags können bearbeitet werden.' unless AudioInfo::format($file) eq 'MP3';
+        die 'Verknüpfte Dateien können nicht bearbeitet werden.' if -l $file;
+        open my $original,'<:raw',$file or die 'Die MP3 konnte nicht gelesen werden.';
+        my $stamp = Cleanup::stamp($original);
+        die 'Die Datei wurde seit dem Laden geändert. Bitte lade den Ordner erneut.'
+            unless defined($data->{stamp}) && $data->{stamp} eq $stamp;
+        my $tag = Tags::read_tag($original);
+        my $reason = lock_reason($file,$original,$tag,mac_flags($file),1);
+        die $reason if length $reason;
+        my $upgrade = Tags::v22_upgrade($tag);
+
+        my $parent = "$directory/Tagdock-Sicherungen";
+        die 'Sicherungsordner ist bereits anderweitig belegt.' if -l $parent || (-e $parent && !-f "$parent/.tagdock-backup");
+        make_path($parent);
+        open my $marker,'>>',"$parent/.tagdock-backup" or die 'Sicherungsordner konnte nicht eingerichtet werden.';
+        close $marker or die 'Sicherungsordner konnte nicht eingerichtet werden.';
+        my $backup_dir = tempdir('ID3-Upgrade-XXXXXX',DIR=>$parent,CLEANUP=>0);
+        my $backup = "$backup_dir/" . basename($file);
+        Cleanup::duplicate($file,$backup);
+        open my $copy,'<:raw',$backup or die 'Sicherung konnte nicht gelesen werden.';
+        my $size = -s $original;
+        die 'Sicherung konnte nicht verifiziert werden.' unless -s $copy == $size &&
+            Cleanup::digest($copy,0,$size) eq Cleanup::digest($original,0,$size);
+        Tags::update($file,undef,undef,undef,undef,$stamp,1);
+        ($result) = file_details($id,1);
+        $result->{backup} = decode('UTF-8',$backup);
+        $result->{omitted} = $upgrade->{omitted};
     } elsif ($path eq 'cleanup-start') {
         die 'Ordner wurde inzwischen gewechselt.' unless $scan && ($data->{scan}//'') eq "$scan";
         my $mode=$data->{mode}//'';
@@ -268,6 +319,7 @@ sub route {
         $result={backup=>decode('UTF-8',$dir)};
     } elsif ($path eq 'cleanup-file') {
         my $id=file_id($data);
+        die 'Nur MP3-Tags können bearbeitet werden.' unless AudioInfo::format($files[$id]) eq 'MP3';
         die 'Bereinigung ist abgelaufen.' unless $cleanup && $cleanup->{scan}==$scan && ($data->{backup}//'') eq decode('UTF-8',$cleanup->{dir});
         my $rel=File::Spec->abs2rel($files[$id],$directory);
         my $changed=Cleanup::apply($files[$id],$data->{stamp}//'',$cleanup->{keys},$cleanup->{mode},"$cleanup->{dir}/$rel",$cleanup->{filters});

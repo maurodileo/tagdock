@@ -16,7 +16,7 @@ let preferredColumns = new Set(defaults);
 let customColumns = new Set();
 let folder = null, selected = null, displayed = [];
 let sort = { key: 'file', sign: 1 }, canChoose = false, importing = false, ending = false;
-let loadingRows = false;
+let loadingRows = false, bitrateScan = null;
 let ratingImport = null;
 let scanRequest = 0, pending = 0;
 let writeQueue = Promise.resolve();
@@ -58,6 +58,8 @@ function columnValue(row, key) {
   if (key === 'lock') return row.readOnly ? '1' : '';
   if (key === 'cover') return row.cover ? 'Ja' : '';
   if (key === 'file' || key === 'path') return row[key];
+  if (key === 'fileFormat') return row.fileFormat || '';
+  if (key === 'bitrate') return row.bitrate == null ? '' : row.bitrate + ' kbit/s';
   if (key.startsWith('extra:') && !editableFields.has(key)) {
     return (row.extra || []).filter(frame => 'extra:' + frame.label === key)
       .map(frame => frame.value ?? number.format(frame.size) + ' Bytes').join(' / ');
@@ -81,6 +83,7 @@ function renderColumns() {
       if (key === 'lock') setSetting('tagdock-hide-lock', !input.checked);
       setSetting('tagdock-columns', [...preferredColumns]);
       renderHeaders(); renderTable(true);
+      if (key === 'bitrate' && input.checked) loadBitrates();
     });
     item.append(input, label);
     return item;
@@ -165,7 +168,7 @@ function renderTable(force = false) {
   displayed = filtered;
   renderRows();
   $('no-results').hidden = !folder || Boolean(displayed.length) || rows.size < folder.total;
-  $('count').textContent = folder ? number.format(rows.size) + ' / ' + number.format(folder.total) + ' MP3' : '';
+  $('count').textContent = folder ? number.format(rows.size) + ' / ' + number.format(folder.total) + ' Audiodateien' : '';
 }
 function renderRows() {
   const active = activeColumns();
@@ -425,10 +428,41 @@ function renderEditor() {
   extras.id = 'extra-frames';
   editor.replaceChildren(title, artwork);
   if (row.readOnly) editor.append(make('p', row.lockReason || row.error || 'Diese Datei oder ID3-Version ist schreibgeschützt.', 'warning'));
+  if (row.upgradeAvailable) {
+    const upgrade = make('button', 'Auf ID3v2.4 umstellen …');
+    upgrade.addEventListener('click', () => {
+      if (importing || loadingRows || ending) return;
+      upgradeTarget = {id:row.id, scan, stamp:row.stamp};
+      $('upgrade-id3-file').textContent = row.file;
+      $('upgrade-id3-dialog').showModal();
+    });
+    editor.append(upgrade);
+  }
   editor.append(list, more, extras);
   updateArtwork(row);
   updateExtras(row);
 }
+let upgradeTarget;
+$('upgrade-id3-cancel').addEventListener('click', () => $('upgrade-id3-dialog').close());
+$('upgrade-id3-apply').addEventListener('click', async () => {
+  $('upgrade-id3-dialog').close();
+  const target = upgradeTarget;
+  if (!target || folder?.scan !== target.scan || importing || loadingRows || ending) return;
+  writeQueue = writeQueue.then(async () => {
+    try {
+      const result = await request('upgrade-id3', target);
+      const {backup, omitted, ...row} = result;
+      Object.assign(rows.get(target.id), row);
+      repaintRow(target.id);
+      if (selected === target.id) renderEditor();
+      if (sort.key === 'lock') renderTable(true);
+      const skipped = omitted.length ? ' · Weggelassen: ' + omitted.join(', ') : '';
+      message('Auf ID3v2.4 umgestellt' + skipped + ' · Sicherung: ' + backup);
+      $('status').title = $('status').textContent;
+    } catch (error) { showError(error); }
+  });
+});
+
 function updateArtwork(row) {
   const cover = $('cover-preview');
   if (!cover) return;
@@ -583,7 +617,7 @@ async function startImport(parameters) {
     const wasTable = $('table-wrap').hidden;
     $('intro').hidden = true;
     $('table-wrap').hidden = true;
-    $('loading-progress').textContent = 'Sucht MP3-Dateien …';
+    $('loading-progress').textContent = 'Sucht Audiodateien …';
     $('loading').hidden = false;
     const data = await request('open', { ...parameters, recursive:$('recursive').checked }).finally(() => {
       $('intro').hidden = wasIntro;
@@ -619,7 +653,7 @@ async function loadRows(data) {
   $('intro').hidden = true;
   $('table-wrap').hidden = true;
   $('loading').hidden = false;
-  $('loading-progress').textContent = 'Liest MP3-Tags …';
+  $('loading-progress').textContent = 'Liest Audiodateien …';
   $('count').textContent = '';
   rowNodes.clear();
   folder = data; selected = null; $('table-wrap').scrollTop = 0; rows.clear(); failedDrafts.clear();
@@ -638,7 +672,7 @@ async function loadRows(data) {
   let unreadable = 0;
   try {
     while (from < data.total) {
-      const batch = await request('batch', { scan:data.scan, from });
+      const batch = await request('batch', { scan:data.scan, from, bitrate:visible.has('bitrate') });
       if (ticket !== scanRequest) return;
       if (batch.next <= from || batch.next > data.total || batch.rows.length !== batch.next - from) {
         throw new Error('Der Ordner konnte nicht vollständig geladen werden.');
@@ -649,7 +683,7 @@ async function loadRows(data) {
       }
       registerCustomColumns(batch.rows);
       from = batch.next;
-      $('loading-progress').textContent = number.format(from) + ' / ' + number.format(data.total) + ' MP3';
+      $('loading-progress').textContent = number.format(from) + ' / ' + number.format(data.total) + ' Audiodateien';
       await new Promise(resolve => setTimeout(resolve, 0));
       if (ticket !== scanRequest) return;
     }
@@ -658,7 +692,7 @@ async function loadRows(data) {
     renderHeaders();
     renderTable(true);
     $('table-wrap').hidden = false;
-    const status = data.total ? number.format(data.total) + ' MP3-Dateien geladen' : 'Keine MP3-Dateien in diesem Ordner';
+    const status = data.total ? number.format(data.total) + ' Audiodateien geladen' : 'Keine unterstützten Audiodateien in diesem Ordner';
     message(status + (unreadable ? ' · ' + number.format(unreadable) + ' mit Lesefehler' : '') +
       (data.warnings?.length ? ' · Einige Unterordner konnten nicht gelesen werden' : ''), Boolean(unreadable || data.warnings?.length));
   } catch (error) {
@@ -815,6 +849,33 @@ $('music-ratings-apply').addEventListener('click', async () => {
   message(summary, Boolean(failures.length));
 });
 
+async function loadBitrates() {
+  const data = folder;
+  if (!data || loadingRows || bitrateScan === data || [...rows.values()].every(row => Object.hasOwn(row, 'bitrate'))) return;
+  bitrateScan = data;
+  message('Liest Datenraten …');
+  try {
+    for (let from = 0; from < data.total && folder === data && visible.has('bitrate');) {
+      const batch = await request('audio-info', {scan:data.scan, from});
+      if (folder !== data) return;
+      if (batch.next <= from) throw new Error('Datenraten konnten nicht vollständig geladen werden.');
+      for (const info of batch.rows) {
+        rows.get(info.id).bitrate = info.bitrate;
+        repaintRow(info.id, 'bitrate');
+      }
+      from = batch.next;
+    }
+    if (folder === data && visible.has('bitrate')) {
+      if (sort.key === 'bitrate') renderTable();
+      message('Datenraten geladen');
+    }
+  } catch (error) {
+    if (folder === data) showError(error);
+  } finally {
+    if (bitrateScan === data) bitrateScan = null;
+  }
+}
+
 function showRecent() {
   $('recent').hidden = !lastFolder;
   $('recent').title = lastFolder;
@@ -936,8 +997,22 @@ async function quitTagdock() {
   } catch (error) { ending = false; showError(error); }
 }
 $('quit').addEventListener('click', quitTagdock);
+$('setup-mcp').addEventListener('click', async () => {
+  if (!folder || importing || loadingRows) return message('Öffne zuerst den Musikordner, den du freigeben möchtest.');
+  $('mcp-folder').textContent = folder.folder;
+  $('mcp-dialog').showModal();
+});
+$('mcp-cancel').addEventListener('click', () => $('mcp-dialog').close());
+$('mcp-connect').addEventListener('click', async () => {
+  $('mcp-dialog').close();
+  try {
+    await request('setup-mcp', {scan:folder.scan});
+    message('TagDock eingetragen. Beende ChatGPT mit ⌘Q und öffne es erneut.');
+  } catch (error) { showError(error); }
+});
 renderEditor();
 request('config').then(config => {
+  $('setup-mcp').hidden = !config.canSetupMcp;
   const prefs = config.preferences || {};
   columnOrder = prefs['tagdock-order'] || [];
   Object.assign(widths, prefs['tagdock-widths'] || {});
@@ -948,7 +1023,7 @@ request('config').then(config => {
   editableFields = new Set([...fields,...gridColumns].map(([key]) => key));
   editableFields.add('rating');
   canChoose = config.canChoose;
-  columns = [...fields, ['rating', 'Bewertung'], ...gridColumns, ['lock','Schreibgeschützt'], ['cover','Cover'], ['file','Dateiname'], ['path','Pfad']];
+  columns = [...fields, ['rating', 'Bewertung'], ...gridColumns, ['lock','Schreibgeschützt'], ['cover','Cover'], ['fileFormat','Dateiformat'], ['bitrate','Datenrate'], ['file','Dateiname'], ['path','Pfad']];
   $('recursive').checked = config.preferences?.['tagdock-recursive'] ?? $('recursive').checked;
   const saved = config.preferences?.['tagdock-columns'] ?? getSetting('tagdock-columns', defaults);
   if (Array.isArray(saved)) {
@@ -1075,7 +1150,10 @@ $('clean-open').addEventListener('click', async () => {
   if (failedDrafts.size) return message('Bitte zuerst die markierten Speicherfehler prüfen.',true);
   const entries = new Map();
   let skipped = 0;
+  let mp3Count = 0;
   for (const row of rows.values()) {
+    if (row.fileFormat !== 'MP3') continue;
+    mp3Count++;
     const writable = !row.readOnly && !row.protectedFile;
     if (!writable) skipped++;
     for (const item of row.inventory || []) {
@@ -1089,7 +1167,7 @@ $('clean-open').addEventListener('click', async () => {
   }
   bulkEntries = [...entries.values()].sort((a,b) => collator.compare(a.label,b.label));
   bulkKeys.clear(); bulkFilters.clear(); reviewBulk = false;
-  $('clean-scope').textContent = folder.folder + ' · ' + number.format(rows.size) + ' MP3s · ' + number.format(skipped) + ' geschützt oder unlesbar';
+  $('clean-scope').textContent = folder.folder + ' · ' + number.format(mp3Count) + ' MP3s · ' + number.format(skipped) + ' geschützt oder unlesbar';
   $('clean-list').hidden = false;
   $('clean-mode').disabled = false;
   $('clean-report').hidden = true;

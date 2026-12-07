@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+### Added
+
+- Optional File Format and Bitrate columns. Browse MP3, M4A, AAC, FLAC, WAV, AIFF, and CAF files and sort by bitrate. Tag editing remains available for MP3.
+- Local MCP integration and in-app setup for ChatGPT desktop and Codex. Search MP3 tags, preview changes, and write approved changes with verified file backups.
+- Upgrade individual ID3v2.2 files to ID3v2.4 while verifying a full backup and preserving transferable metadata. Unsupported legacy fields are reported and retained in the backup.
+
 ## 1.0.1
 
 ### Added

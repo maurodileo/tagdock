@@ -15,6 +15,7 @@
     <button id="recent" hidden></button>
     <label class="checkbox"><input id="recursive" type="checkbox" checked> Unterordner einbeziehen</label>
   </div>
+  <button id="setup-mcp" hidden>ChatGPT verbinden …</button>
   <button id="quit" class="quiet">Beenden</button>
 </header>
 <main>
@@ -22,7 +23,7 @@
     <div class="panel-heading"><h2>Tag-Editor</h2><span class="save-indicator">Autosave</span></div>
     <div id="editor"></div>
   </aside>
-  <section class="library" aria-label="MP3-Dateien">
+  <section class="library" aria-label="Audiodateien">
     <div class="library-top">
       <div class="location">
         <h1 id="folder-name">Musikordner</h1>
@@ -41,7 +42,7 @@
     </div>
     <div id="intro" class="intro">
       <div class="empty-icon" aria-hidden="true">♫</div>
-      <h2>MP3-Ordner öffnen</h2>
+      <h2>Musikordner öffnen</h2>
       <p>Wähle einen Ordner, um seine Tags zu bearbeiten.</p>
       <button id="open-empty" class="primary">Ordner auswählen</button>
     </div>
@@ -60,6 +61,18 @@
   <div id="status" role="status">Bereit</div>
   <div id="count"></div>
 </footer>
+<dialog id="upgrade-id3-dialog" aria-labelledby="upgrade-id3-title">
+  <h2 id="upgrade-id3-title">ID3v2.2 auf ID3v2.4 umstellen</h2>
+  <p id="upgrade-id3-file"></p>
+  <p>TagDock übernimmt die vorhandenen Tags, sichert die Originaldatei und vergleicht die Audiodaten vor dem Ersetzen. Felder ohne eindeutige Entsprechung werden weggelassen und bleiben in der Sicherung erhalten.</p>
+  <div class="dialog-actions"><button id="upgrade-id3-cancel">Abbrechen</button><button id="upgrade-id3-apply" class="primary">Umstellen</button></div>
+</dialog>
+<dialog id="mcp-dialog" aria-labelledby="mcp-title">
+  <h2 id="mcp-title">TagDock mit ChatGPT verbinden</h2>
+  <p>TagDock trägt den lokalen MCP-Server für diesen Musikordner in die ChatGPT-Konfiguration ein.</p>
+  <p id="mcp-folder"></p>
+  <div class="dialog-actions"><button id="mcp-cancel">Abbrechen</button><button id="mcp-connect" class="primary">Verbinden</button></div>
+</dialog>
 <dialog id="folder-dialog">
   <form id="folder-form">
     <h2>Ordner öffnen</h2>
