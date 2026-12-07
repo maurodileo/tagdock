@@ -1,4 +1,4 @@
-name: Release TagDock v1.0.2
+name: Release TagDock v1.0.3
 on:
   push:
     branches: [main]
@@ -24,11 +24,13 @@ jobs:
           python3 checks/mcp.py
           python3 checks/upgrade.py
           python3 checks/audio-info.py
+          perl -I source checks/updater.pl
       - name: Publish the verified build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mv Tagdock-Mac.zip TagDock-v1.0.2-macOS-arm64.zip
+          mv Tagdock-Mac.zip TagDock-v1.0.3-macOS-arm64.zip
           awk '/^## / { if (++sections > 1) exit } sections' CHANGELOG.md > release-notes.md
-          zip -q TagDock-v1.0.2-macOS-arm64.zip TagDock-MCP-Setup.md
-          gh release create v1.0.2 TagDock-v1.0.2-macOS-arm64.zip --target "$GITHUB_SHA" --title "TagDock v1.0.2" --notes-file release-notes.md
+          zip -q TagDock-v1.0.3-macOS-arm64.zip TagDock-MCP-Setup.md TagDock-MCP-Setup.de.md
+          unzip -t TagDock-v1.0.3-macOS-arm64.zip
+          gh release create v1.0.3 TagDock-v1.0.3-macOS-arm64.zip --target "$GITHUB_SHA" --title "TagDock v1.0.3" --notes-file release-notes.md

@@ -5,11 +5,12 @@ use utf8;
 use FindBin;
 use lib $FindBin::Bin;
 use Tags;
+use Updater;
 use AudioInfo;
 use Cleanup;
 use McpSetup;
 use File::Spec;
-use POSIX qw(strftime);
+use POSIX qw(strftime WNOHANG);
 use File::Temp qw(tempdir);
 my $cleanup;
 use IO::Socket::INET;
@@ -44,6 +45,9 @@ if (length($preferences_dir) && open(my $saved,'<:raw',"$preferences_dir/prefere
     my $loaded = eval { $json->decode(<$saved>) };
     $preferences = $loaded if ref($loaded) eq 'HASH';
 }
+my $version = Updater::app_version($FindBin::Bin);
+my $app_path = $^O eq 'darwin' && $FindBin::Bin =~ m{[.]app/Contents/Resources\z}
+    ? dirname(dirname($FindBin::Bin)) : undef;
 print "$address\n";
 STDOUT->flush;
 if ($^O eq 'darwin' && !$ENV{TAGDOCK_NO_OPEN}) {
@@ -187,11 +191,12 @@ sub file_id {
     return 0+$id;
 }
 
+my $release_check_pid;
 sub route {
     my ($sock,$method,$path,$data) = @_;
-    if ($method eq 'GET' && $path =~ /\A(?:index\.html|app\.js|style\.css)?\z/) {
+    if ($method eq 'GET' && $path =~ /\A(?:index\.html|app\.js|i18n\.js|style\.css)?\z/) {
         $path ||= 'index.html';
-        my %type = ('index.html'=>'text/html','app.js'=>'text/javascript','style.css'=>'text/css');
+        my %type = ('index.html'=>'text/html','app.js'=>'text/javascript','i18n.js'=>'text/javascript','style.css'=>'text/css');
         open my $asset,'<:raw',"$FindBin::Bin/$path" or die $!;
         local $/;
         response($sock,200,$type{$path}.'; charset=utf-8',<$asset>);
@@ -206,8 +211,38 @@ sub route {
     die 'Unbekannte Anfrage.' unless $method eq 'POST';
     my $result;
     if ($path eq 'config') {
-        $result = { gridIds=>\@Tags::GRID_IDS, fields=>[map { [$_->[0],$_->[1]] } @Tags::FIELDS], preferences=>$preferences, canSetupMcp=>$can_setup_mcp ? 1 : 0, canChoose=>$^O eq 'darwin' ? 1 : 0,
+        $result = { version=>$version, systemLanguage=>$ENV{TAGDOCK_SYSTEM_LANGUAGE}, canCheckUpdates=>defined($app_path) ? 1 : 0, gridIds=>\@Tags::GRID_IDS, fields=>[map { [$_->[0],$_->[1]] } @Tags::FIELDS], preferences=>$preferences, canSetupMcp=>$can_setup_mcp ? 1 : 0, canChoose=>$^O eq 'darwin' ? 1 : 0,
             current=>($scan ? { folder=>decode('UTF-8',$directory), total=>scalar(@files), scan=>$scan, warnings=>\@warnings } : undef) };
+    } elsif ($path eq 'update-check') {
+        return response($sock,200,'application/json; charset=utf-8','{}') unless defined $app_path && !$release_check_pid;
+        my $child = fork();
+        return response($sock,200,'application/json; charset=utf-8','{}') unless defined $child;
+        if ($child) {
+            $release_check_pid = $child;
+            return;
+        }
+        close $listener;
+        my $release = Updater::check($version);
+        my $result = $release ? {version=>$release->{version}, canInstall=>
+            defined($release->{digest}) && $app_path !~ m{/AppTranslocation/} && -w dirname($app_path) ? 1 : 0} : {};
+        response($sock,200,'application/json; charset=utf-8',$json->encode($result));
+        close $sock;
+        POSIX::_exit(0);
+    } elsif ($path eq 'update-install') {
+        die 'Lege TagDock zuerst in einen beschreibbaren Programme-Ordner.' unless defined $app_path;
+        my $release = Updater::check($version);
+        die 'Die verfügbare Version hat sich geändert. Starte TagDock neu.' unless
+            $release && ($data->{version} // '') eq $release->{version};
+        my $restart = Updater::install($app_path,$release,$sock,$listener);
+        response($sock,200,'application/json; charset=utf-8','{}');
+        print {$restart} "restart\n";
+        close $restart;
+        exit;
+    } elsif ($path eq 'open-help-link') {
+        my %links = (github=>'https://github.com/maurodileo/tagdock', website=>'https://www.maurodileo.com', updates=>'https://github.com/maurodileo/tagdock/releases/latest');
+        my $url = $links{$data->{link} // ''};
+        die 'Die Webseite konnte nicht geöffnet werden.' unless $^O eq 'darwin' && defined($url) && system('/usr/bin/open',$url)==0;
+        $result = {};
     } elsif ($path eq 'setup-mcp') {
         die 'Lege TagDock zuerst in deinen Programme-Ordner.' unless $can_setup_mcp;
         die 'Der geöffnete Ordner wurde gewechselt.' unless $scan && ($data->{scan}//'') eq "$scan";
@@ -218,7 +253,8 @@ sub route {
         my $key = $data->{key} // '';
         my $value = $data->{value};
         die 'Ungültige Einstellung.' unless (($key eq 'tagdock-columns' || $key eq 'tagdock-order') && ref($value) eq 'ARRAY' && @$value <= 1000) ||
-            (($key eq 'tagdock-recursive' || $key eq 'tagdock-hide-lock') && JSON::PP::is_bool($value)) ||
+            (($key eq 'tagdock-recursive' || $key eq 'tagdock-hide-lock' || $key eq 'tagdock-mp3-only') && JSON::PP::is_bool($value)) ||
+            ($key eq 'tagdock-language' && !ref($value) && defined $value && $value =~ /\A(?:system|de|en)\z/) ||
             ($key eq 'tagdock-last-folder' && !ref($value) && defined $value && length($value) <= 8192) ||
             ($key eq 'tagdock-widths' && ref($value) eq 'HASH' && !grep { !defined($_) || ref($_) || !/\A[0-9]{1,4}\z/ || $_ < 48 || $_ > 1600 } values %$value);
         $preferences->{$key} = $value;
@@ -334,6 +370,7 @@ sub route {
 }
 
 while (my $sock = $listener->accept) {
+    undef $release_check_pid if $release_check_pid && waitpid($release_check_pid,WNOHANG) > 0;
     binmode $sock;
     $sock->autoflush(1);
     my $ok = eval {

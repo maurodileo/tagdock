@@ -16,7 +16,6 @@ button:disabled { opacity:.45; cursor:default; }
 .open-controls { display:flex; align-items:center; flex-wrap:wrap; gap:15px; }
 .checkbox { display:flex; align-items:center; gap:7px; color:var(--muted); cursor:pointer; }
 input[type=checkbox] { accent-color:var(--accent); }
-#quit { margin-left:auto; }
 main { flex:1; display:grid; grid-template-columns:290px minmax(0,1fr); min-height:0; }
 aside { background:var(--panel); border-right:1px solid var(--border); overflow:auto; }
 .panel-heading { position:sticky; top:0; display:flex; align-items:center; justify-content:space-between; padding:17px 17px 15px; background:var(--panel); z-index:1; border-bottom:1px solid var(--border); }
@@ -167,3 +166,25 @@ dialog h2 { margin:0 0 15px; }
 }
 #music-ratings-errors { max-height: 220px; overflow: auto; white-space: pre-wrap; }
 #music-ratings-errors:empty { display: none; }
+
+.window-actions { margin-left:auto; display:flex; align-items:center; gap:8px; }
+.window-actions .icon-action { width:36px; height:36px; padding:0; display:grid; place-items:center; font-size:21px; }
+.help-icon { width:17px; height:17px; border:1px solid currentColor; border-radius:50%; font-size:12px; font-weight:650; display:grid; place-items:center; }
+.info-dialog { width:min(90vw,640px); max-height:85vh; overflow:auto; }
+.info-dialog section { border-top:1px solid var(--border); padding:14px 0; }
+.info-dialog h3 { margin:0 0 5px; font-size:15px; }
+.info-dialog p { margin:4px 0; color:var(--muted); line-height:1.5; }
+.settings-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; }
+.settings-row select { color:var(--ink); background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:6px; }
+.help-keys { display:grid; grid-template-columns:max-content 1fr; align-items:center; gap:7px 16px; margin:9px 0 0; }
+.help-keys dd { margin:0; color:var(--muted); }
+.help-keys kbd { border:1px solid var(--border); border-radius:4px; padding:1px 4px; }
+.help-links { display:flex; gap:16px; margin-top:9px; }
+.help-links a { color:var(--accent); }
+dialog::backdrop, #column-backdrop { background:rgba(8, 9, 14, .70); }
+.dialog-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:15px; }
+.dialog-heading h2 { margin:0; }
+.dialog-close { width:32px; height:32px; padding:0; flex:none; font-size:20px; line-height:1; }
+#column-backdrop { position:fixed; inset:0; z-index:3; }
+#column-picker[open] summary, #column-options { z-index:4; }
+#column-picker[open] summary { position:relative; }

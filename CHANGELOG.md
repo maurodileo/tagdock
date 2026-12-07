@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.3
+
+### Added
+
+- Settings and Help in the top toolbar. Settings gathers the ChatGPT connection, Apple Music ratings import, and tag cleanup. Help includes keyboard shortcuts, version information, and project links.
+- German and English interface languages with a saved override. The default uses German for German system languages and English otherwise.
+
+- Check GitHub for newer releases at startup and offer an in-app update with download verification and restart.
+
+### Fixed
+
+- Dim the app behind every dialog and the column menu. Click outside to dismiss them. Settings and Help have a close button in their title bars.
+- Show the filename in the title column for read-only audio formats without title tags. An MP3-only display setting can hide other formats.
+
 ## 1.0.2
 
 ### Added

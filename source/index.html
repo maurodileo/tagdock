@@ -5,106 +5,187 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tagdock</title>
 <link rel="stylesheet" href="style.css">
+<script src="i18n.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <header class="toolbar">
   <div class="brand"><span class="brand-icon" aria-hidden="true">♫</span><strong>Tagdock</strong></div>
   <div class="open-controls">
-    <button id="open" class="primary"><span aria-hidden="true">＋</span> Ordner öffnen</button>
+    <button id="open" class="primary"><span aria-hidden="true">＋</span> <span data-en="Open folder">Ordner öffnen</span></button>
     <button id="recent" hidden></button>
-    <label class="checkbox"><input id="recursive" type="checkbox" checked> Unterordner einbeziehen</label>
+    <label class="checkbox"><input id="recursive" type="checkbox" checked> <span data-en="Include subfolders">Unterordner einbeziehen</span></label>
   </div>
-  <button id="setup-mcp" hidden>ChatGPT verbinden …</button>
-  <button id="quit" class="quiet">Beenden</button>
+  <div class="window-actions">
+    <button id="update-open" class="primary" hidden data-en="Update available">Update verfügbar</button>
+    <button id="help-open" class="icon-action" title="Hilfe" data-en-title="Help" aria-label="Hilfe" data-en-aria-label="Help"><span class="help-icon" aria-hidden="true">?</span></button>
+    <button id="settings-open" class="icon-action" title="Einstellungen" data-en-title="Settings" aria-label="Einstellungen" data-en-aria-label="Settings"><span aria-hidden="true">⚙︎</span></button>
+    <button id="quit" class="quiet" data-en="Quit">Beenden</button>
+  </div>
 </header>
 <main>
-  <aside id="inspector" aria-label="Tags bearbeiten">
-    <div class="panel-heading"><h2>Tag-Editor</h2><span class="save-indicator">Autosave</span></div>
+  <aside id="inspector" aria-label="Tags bearbeiten" data-en-aria-label="Edit tags">
+    <div class="panel-heading"><h2 data-en="Tag editor">Tag-Editor</h2><span class="save-indicator">Autosave</span></div>
     <div id="editor"></div>
   </aside>
-  <section class="library" aria-label="Audiodateien">
+  <section class="library" aria-label="Audiodateien" data-en-aria-label="Audio files">
     <div class="library-top">
       <div class="location">
-        <h1 id="folder-name">Musikordner</h1>
-        <p id="folder-path">Noch kein Ordner geöffnet</p>
+        <h1 id="folder-name" data-en="Music folder">Musikordner</h1>
+        <p id="folder-path" data-en="No folder open">Noch kein Ordner geöffnet</p>
       </div>
       <div class="view-controls">
-        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Titel, Interpret, Album …" aria-label="Dateien suchen"></label>
-        <button id="music-ratings-open" title="Sterne aus einer exportierten Apple-Music-Mediathek in MP3-Tags speichern">Apple-Music-Sterne …</button>
-        <input id="music-ratings-file" type="file" accept=".xml,application/xml,text/xml" hidden>
-        <button id="clean-open">Tags bereinigen …</button>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Titel, Interpret, Album …" data-en-placeholder="Title, artist, album…" aria-label="Dateien suchen" data-en-aria-label="Search files"></label>
         <details id="column-picker">
-          <summary>Spalten <span aria-hidden="true">⌄</span></summary>
+          <summary><span data-en="Columns">Spalten</span> <span aria-hidden="true">⌄</span></summary>
+          <span id="column-backdrop" aria-hidden="true"></span>
           <div id="column-options"></div>
         </details>
       </div>
     </div>
     <div id="intro" class="intro">
       <div class="empty-icon" aria-hidden="true">♫</div>
-      <h2>Musikordner öffnen</h2>
-      <p>Wähle einen Ordner, um seine Tags zu bearbeiten.</p>
-      <button id="open-empty" class="primary">Ordner auswählen</button>
+      <h2 data-en="Open a music folder">Musikordner öffnen</h2>
+      <p data-en="Choose a folder to edit its tags.">Wähle einen Ordner, um seine Tags zu bearbeiten.</p>
+      <button id="open-empty" class="primary" data-en="Choose folder">Ordner auswählen</button>
     </div>
     <div id="loading" class="intro" hidden>
-      <h2>Wird geladen …</h2>
+      <h2 data-en="Loading…">Wird geladen …</h2>
       <p id="loading-progress" role="status"></p>
     </div>
-    <div id="table-wrap" tabindex="0" aria-label="Dateitabelle" hidden>
+    <div id="table-wrap" tabindex="0" aria-label="Dateitabelle" data-en-aria-label="File table" hidden>
       <table><thead id="headers"></thead><tbody id="rows"></tbody></table>
-      <p id="no-results" hidden>Keine passenden Dateien.</p>
+      <p id="no-results" hidden data-en="No matching files.">Keine passenden Dateien.</p>
     </div>
 
   </section>
 </main>
 <footer>
-  <div id="status" role="status">Bereit</div>
+  <div id="status" role="status" data-en="Ready">Bereit</div>
   <div id="count"></div>
 </footer>
+<input id="music-ratings-file" type="file" accept=".xml,application/xml,text/xml" hidden>
+<dialog id="update-dialog" class="info-dialog" aria-labelledby="update-title">
+  <h2 id="update-title" data-en="TagDock update">TagDock-Update</h2>
+  <p id="update-version"></p>
+  <p id="update-status" role="status"></p>
+  <div class="dialog-actions">
+    <button id="update-close" data-en="Close">Schliessen</button>
+    <button id="update-download" data-en="Open GitHub release">GitHub-Release öffnen</button>
+    <button id="update-install" class="primary" data-en="Install and restart">Installieren und neu starten</button>
+  </div>
+</dialog>
+<dialog id="settings-dialog" class="info-dialog" aria-labelledby="settings-title">
+  <div class="dialog-heading">
+    <h2 id="settings-title" data-en="Settings">Einstellungen</h2>
+    <button id="settings-close" class="dialog-close" type="button" title="Schliessen" aria-label="Schliessen" data-en-title="Close" data-en-aria-label="Close">×</button>
+  </div>
+  <section class="settings-row">
+    <label for="language-setting" data-en="Language">Sprache</label>
+    <select id="language-setting">
+      <option value="system" data-en="System language">Systemsprache</option>
+      <option value="de">Deutsch</option>
+      <option value="en">English</option>
+    </select>
+  </section>
+  <section class="settings-row">
+    <div>
+      <label for="mp3-only" data-en="Show MP3s only">Nur MP3 anzeigen</label>
+      <p data-en="Hide other audio formats from the table. This does not change any files.">Blendet andere Audioformate in der Tabelle aus. Die Dateien bleiben unverändert.</p>
+    </div>
+    <input type="checkbox" id="mp3-only">
+  </section>
+  <section class="settings-row">
+    <div><h3 data-en="Connect ChatGPT">ChatGPT verbinden</h3>
+      <p data-en="Connect the open music folder to ChatGPT on your Mac. Use MCP to search tags and preview changes before applying them.">Verbinde den geöffneten Musikordner mit ChatGPT auf deinem Mac. Über MCP kannst du Tags suchen und Änderungen nach einer Vorschau anwenden.</p>
+      <p id="mcp-unavailable" hidden data-en="Move TagDock to Applications to set up the connection automatically.">Lege TagDock für die automatische Einrichtung im Programme-Ordner ab.</p></div>
+    <button id="setup-mcp" data-en="Connect…">Verbinden …</button>
+  </section>
+  <section class="settings-row">
+    <div><h3 data-en="Apple Music ratings">Apple-Music-Sterne</h3>
+      <p data-en="Apple Music stores ratings in its library. Choose File → Library → Export Library in Apple Music. TagDock reads the XML and writes the ratings to the ID3 tags of matching MP3s.">Apple Music speichert Sterne in seiner Mediathek. Exportiere die Mediathek über «Ablage → Mediathek → Mediathek exportieren». TagDock übernimmt die Bewertungen aus der XML-Datei in die ID3-Tags der zugeordneten MP3s.</p></div>
+    <button id="music-ratings-open" data-en="Choose XML…">XML auswählen …</button>
+  </section>
+  <section class="settings-row">
+    <div><h3 data-en="Clean up tags">Tags bereinigen</h3>
+      <p data-en="Clear or remove selected tag fields from multiple MP3s. TagDock previews the affected files and backs up the originals.">Leere oder entferne ausgewählte Tag-Felder in mehreren MP3s. TagDock zeigt die betroffenen Dateien vorab und sichert die Originale.</p></div>
+    <button id="clean-open" data-en="Open cleanup…">Bereinigung öffnen …</button>
+  </section>
+</dialog>
+
+<dialog id="help-dialog" class="info-dialog" aria-labelledby="help-title">
+  <div class="dialog-heading">
+    <h2 id="help-title" data-en="TagDock help">Hilfe zu TagDock</h2>
+    <button id="help-close" class="dialog-close" type="button" title="Schliessen" aria-label="Schliessen" data-en-title="Close" data-en-aria-label="Close">×</button>
+  </div>
+  <section><h3 data-en="Music folders and columns">Musikordner und Spalten</h3>
+    <p data-en="Open a music folder and choose whether to include subfolders. Use search and click a column header to sort. Use Columns to show Rating, File format, or Bitrate. Drag headers to reorder columns and drag their edges to resize them.">Öffne einen Musikordner und wähle, ob Unterordner einbezogen werden. Nutze die Suche und klicke auf einen Spaltentitel zum Sortieren. Unter «Spalten» blendest du beispielsweise Bewertung, Dateiformat und Datenrate ein. Ziehe Spaltentitel zum Umsortieren und ihre Ränder zum Ändern der Breite.</p>
+  </section>
+  <section><h3 data-en="Tags and keyboard shortcuts">Tags und Tastatur</h3>
+    <p data-en="Click an editable cell or change a value in the tag editor on the left. Click away or press Enter to save. Press Esc to cancel the current edit.">Klicke in eine bearbeitbare Zelle oder ändere einen Wert im Tag-Editor links. Klick ausserhalb oder Enter speichert. Esc bricht die aktuelle Eingabe ab.</p>
+    <dl class="help-keys">
+      <dt><kbd>←</kbd> <kbd>↑</kbd> <kbd>↓</kbd> <kbd>→</kbd></dt><dd data-en="Move between table cells">Zwischen Tabellenzellen wechseln</dd>
+      <dt><kbd>Tab</kbd> / <kbd>⇧ Tab</kbd></dt><dd data-en="Move to the next or previous editable field">Zum nächsten oder vorherigen bearbeitbaren Feld</dd>
+      <dt><kbd>Enter</kbd> / <kbd>Esc</kbd></dt><dd data-en="Edit or save / cancel the edit">Bearbeiten oder speichern / Eingabe abbrechen</dd>
+    </dl>
+  </section>
+  <section><h3 data-en="Artwork, ratings, and older MP3s">Cover, Sterne und ältere MP3s</h3>
+    <p data-en="Choose a JPEG or PNG cover on the left or drop it onto the preview. Click a star or press 1–5 in the rating column. Click × or press 0 to clear the rating. The lock explains why a file is protected. You can upgrade eligible ID3v2.2 files to ID3v2.4 from the editor. TagDock backs up the original file.">Wähle links ein JPEG- oder PNG-Cover oder ziehe es auf die Vorschau. Klicke auf einen Stern oder drücke 1–5 in der Bewertungsspalte. × oder 0 setzt die Bewertung zurück. Das Schloss erklärt, warum eine Datei geschützt ist. Bei geeigneten ID3v2.2-Dateien kannst du links auf ID3v2.4 umstellen. TagDock sichert dabei die Originaldatei.</p>
+  </section>
+  <section><h3 data-en="Tools in Settings">Funktionen in den Einstellungen</h3>
+    <p data-en="Connect ChatGPT enables local MCP search and approved changes in the chosen folder. Restart ChatGPT afterwards. Apple Music ratings reads an XML export, matches tracks by file path, and previews the import. Clean up tags previews affected files and protects known Serato data and locked fields.">ChatGPT verbinden gibt den gewählten Ordner für die lokale MCP-Suche und bestätigte Änderungen frei. Starte ChatGPT danach neu. Apple-Music-Sterne importiert ein XML und zeigt vor dem Schreiben die Zuordnung anhand der Dateipfade. Tags bereinigen zeigt die betroffenen Dateien und schützt bekannte Serato-Daten sowie gesperrte Felder.</p>
+  </section>
+  <section class="about"><h3 data-en="About TagDock">Über TagDock</h3>
+    <p><span data-en="Created by Mauro Di Leo · Version">Erstellt von Mauro Di Leo · Version</span> <span id="help-version"></span></p>
+    <div class="help-links"><a id="help-github" href="https://github.com/maurodileo/tagdock" target="_blank" rel="noopener">GitHub</a>
+      <a id="help-website" href="https://www.maurodileo.com" target="_blank" rel="noopener">www.maurodileo.com</a></div>
+  </section>
+</dialog>
+
 <dialog id="upgrade-id3-dialog" aria-labelledby="upgrade-id3-title">
-  <h2 id="upgrade-id3-title">ID3v2.2 auf ID3v2.4 umstellen</h2>
+  <h2 id="upgrade-id3-title" data-en="Upgrade ID3v2.2 to ID3v2.4">ID3v2.2 auf ID3v2.4 umstellen</h2>
   <p id="upgrade-id3-file"></p>
-  <p>TagDock übernimmt die vorhandenen Tags, sichert die Originaldatei und vergleicht die Audiodaten vor dem Ersetzen. Felder ohne eindeutige Entsprechung werden weggelassen und bleiben in der Sicherung erhalten.</p>
-  <div class="dialog-actions"><button id="upgrade-id3-cancel">Abbrechen</button><button id="upgrade-id3-apply" class="primary">Umstellen</button></div>
+  <p data-en="TagDock transfers the existing tags, backs up the original file, and verifies the audio before replacing it. Fields without a matching format are omitted and retained in the backup.">TagDock übernimmt die vorhandenen Tags, sichert die Originaldatei und vergleicht die Audiodaten vor dem Ersetzen. Felder ohne eindeutige Entsprechung werden weggelassen und bleiben in der Sicherung erhalten.</p>
+  <div class="dialog-actions"><button id="upgrade-id3-cancel" data-en="Cancel">Abbrechen</button><button id="upgrade-id3-apply" class="primary" data-en="Upgrade">Umstellen</button></div>
 </dialog>
 <dialog id="mcp-dialog" aria-labelledby="mcp-title">
-  <h2 id="mcp-title">TagDock mit ChatGPT verbinden</h2>
-  <p>TagDock trägt den lokalen MCP-Server für diesen Musikordner in die ChatGPT-Konfiguration ein.</p>
+  <h2 id="mcp-title" data-en="Connect TagDock to ChatGPT">TagDock mit ChatGPT verbinden</h2>
+  <p data-en="TagDock adds the local MCP server for this music folder to your ChatGPT configuration.">TagDock trägt den lokalen MCP-Server für diesen Musikordner in die ChatGPT-Konfiguration ein.</p>
   <p id="mcp-folder"></p>
-  <div class="dialog-actions"><button id="mcp-cancel">Abbrechen</button><button id="mcp-connect" class="primary">Verbinden</button></div>
+  <div class="dialog-actions"><button id="mcp-cancel" data-en="Cancel">Abbrechen</button><button id="mcp-connect" class="primary" data-en="Connect">Verbinden</button></div>
 </dialog>
 <dialog id="folder-dialog">
   <form id="folder-form">
-    <h2>Ordner öffnen</h2>
-    <label for="folder-input">Ordnerpfad</label>
+    <h2 data-en="Open folder">Ordner öffnen</h2>
+    <label for="folder-input" data-en="Folder path">Ordnerpfad</label>
     <input id="folder-input" required placeholder="/Users/…/Music">
     <div class="dialog-actions">
-      <button id="cancel-folder" type="button">Abbrechen</button><button class="primary">Öffnen</button>
+      <button id="cancel-folder" type="button" data-en="Cancel">Abbrechen</button><button class="primary" data-en="Open">Öffnen</button>
     </div>
   </form>
 </dialog>
 <dialog id="music-ratings-dialog" aria-labelledby="music-ratings-title">
-  <h2 id="music-ratings-title">Apple-Music-Bewertungen importieren</h2>
-  <p>TagDock schreibt die Sterne aus der XML-Datei in die MP3-Tags der zugeordneten Titel. Bestehende TagDock-Bewertungen werden dabei überschrieben.</p>
+  <h2 id="music-ratings-title" data-en="Import Apple Music ratings">Apple-Music-Bewertungen importieren</h2>
+  <p data-en="TagDock writes ratings from the XML to the matched MP3 files. Existing TagDock ratings will be replaced.">TagDock schreibt die Sterne aus der XML-Datei in die MP3-Tags der zugeordneten Titel. Bestehende TagDock-Bewertungen werden dabei überschrieben.</p>
   <p id="music-ratings-summary" role="status"></p>
   <pre id="music-ratings-errors"></pre>
-  <div class="dialog-actions"><button id="music-ratings-close">Schliessen</button><button id="music-ratings-apply" class="primary">In MP3-Tags speichern</button></div>
+  <div class="dialog-actions"><button id="music-ratings-close" data-en="Close">Schliessen</button><button id="music-ratings-apply" class="primary" data-en="Save to MP3 tags">In MP3-Tags speichern</button></div>
 </dialog>
 <dialog id="clean-dialog" aria-labelledby="clean-title">
-  <h2 id="clean-title">Tags bereinigen</h2>
+  <h2 id="clean-title" data-en="Clean up tags">Tags bereinigen</h2>
   <p id="clean-scope"></p>
-  <label>Aktion <select id="clean-mode"><option value="remove">Felder vollständig entfernen</option><option value="clear">Nur Inhalte leeren</option></select></label>
-  <p>Die Vorschau gilt für alle geladenen MP3s. Serato-Daten und geschützte Felder sind gesperrt. Bei ID3v1 werden die festen Speicherplätze geleert.</p>
+  <label><span data-en="Action">Aktion</span> <select id="clean-mode"><option value="remove" data-en="Remove fields completely">Felder vollständig entfernen</option><option value="clear" data-en="Clear values only">Nur Inhalte leeren</option></select></label>
+  <p data-en="The preview covers all loaded MP3s. Serato data and protected fields are locked. The fixed fields in ID3v1 are cleared.">Die Vorschau gilt für alle geladenen MP3s. Serato-Daten und geschützte Felder sind gesperrt. Bei ID3v1 werden die festen Speicherplätze geleert.</p>
   <div id="clean-list"></div>
   <p id="clean-summary" role="status"></p>
   <pre id="clean-report" hidden></pre>
-  <div class="dialog-actions"><button id="clean-close">Schliessen</button><button id="clean-go" class="primary" disabled>Auswahl prüfen</button></div>
+  <div class="dialog-actions"><button id="clean-close" data-en="Close">Schliessen</button><button id="clean-go" class="primary" disabled data-en="Review selection">Auswahl prüfen</button></div>
 </dialog>
 <dialog id="hits-dialog" aria-labelledby="hits-title">
   <h2 id="hits-title"></h2><p id="hits-tip"></p>
-  <label id="hits-filter-label">Wert auswählen <select id="hits-filter"></select></label>
+  <label id="hits-filter-label"><span data-en="Choose value">Wert auswählen</span> <select id="hits-filter"></select></label>
   <div id="hits-files"></div>
-  <div class="dialog-actions"><button id="hits-close">Schliessen</button><button id="hits-apply" class="primary">Zur Auswahl hinzufügen</button></div>
+  <div class="dialog-actions"><button id="hits-close" data-en="Close">Schliessen</button><button id="hits-apply" class="primary" data-en="Add to selection">Zur Auswahl hinzufügen</button></div>
 </dialog>
 </body>
 </html>

@@ -62,6 +62,7 @@ class Element {
     }
     return event;
   }
+  dispatchEvent(event) { return !this.emit(event.type, {}, false).defaultPrevented; }
   focus() {
     if (document.activeElement === this) return;
     document.activeElement?.blur();
@@ -91,6 +92,8 @@ const html = fs.readFileSync('source/index.html', 'utf8');
 const root = new Element('document');
 document = {
   body: new Element('body'),
+  documentElement: new Element('html'),
+  querySelectorAll: () => [],
   activeElement: null,
   createElement: tag => new Element(tag),
   createDocumentFragment: () => new Element('#fragment'),
@@ -135,10 +138,11 @@ function realFetch(resource, init = {}) {
     req.end(init.body);
   });
 }
-const context = vm.createContext({ window:{addEventListener(){}}, requestAnimationFrame:setTimeout, document, localStorage:{getItem:() => null, setItem() {}}, setTimeout, fetch:realFetch });
+const context = vm.createContext({ Event, navigator:{language:'de-CH'}, window:{addEventListener(){}}, requestAnimationFrame:setTimeout, document, localStorage:{getItem:() => null, setItem() {}}, setTimeout, fetch:realFetch });
 const run = code => vm.runInContext(code, context);
 
 (async () => {
+  run(fs.readFileSync('source/i18n.js', 'utf8'));
   run(fs.readFileSync('source/app.js', 'utf8'));
   for (let i=0; i<1000 && !run('fields.length'); i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(run('fields.length'), $('status').textContent);
@@ -176,6 +180,58 @@ const run = code => vm.runInContext(code, context);
   assert.equal(cell(0,'genre').textContent, 'Techno');
   assert.equal($('table-wrap').hidden, false);
   assert.equal($('loading').hidden, true);
+  $('settings-open').emit('click');
+  assert.ok($('settings-dialog').open);
+  $('language-setting').value = 'en';
+  $('language-setting').emit('change');
+  await run('preferenceQueue');
+  assert.equal(document.documentElement.lang, 'en');
+  assert.ok($('headers').firstElementChild.children.some(th => th.firstElementChild.textContent === 'Artist'));
+  assert.equal((await run("request('config')")).preferences['tagdock-language'], 'en');
+  run("systemLanguage = 'fr-CH'; setLanguage('system')");
+  assert.equal(document.documentElement.lang, 'en');
+  run("systemLanguage = 'de-CH'; setLanguage('system')");
+  assert.equal(document.documentElement.lang, 'de-CH');
+  $('settings-close').emit('click');
+  $('help-open').emit('click');
+  assert.ok($('help-dialog').open);
+  assert.equal($('help-version').textContent, '1.0.3');
+  const helpDialog = $('help-dialog');
+  helpDialog.getBoundingClientRect = () => ({left:100,top:100,right:600,bottom:600});
+  root.emit('pointerdown', {target:helpDialog,button:0,clientX:110,clientY:110});
+  root.emit('click', {target:helpDialog,clientX:10,clientY:10});
+  assert.ok(helpDialog.open, 'A drag from inside must keep the dialog open');
+  root.emit('pointerdown', {target:helpDialog,button:0,clientX:10,clientY:10});
+  root.emit('click', {target:helpDialog,clientX:10,clientY:10});
+  assert.equal(helpDialog.open, false, 'Clicking the backdrop closes help');
+  $('help-open').emit('click');
+  $('help-close').emit('click');
+  assert.equal(helpDialog.open, false);
+  run("rows.set(9999,{id:9999,file:'Example.wav',path:'/music/Example.wav',fileFormat:'WAV',readOnly:true,values:{}});renderTable(true)");
+  const wavTitle = run("findCell({id:9999,key:'title'})");
+  assert.equal(wavTitle.textContent, 'Example.wav');
+  $('mp3-only').checked = true;
+  $('mp3-only').emit('change');
+  await run('preferenceQueue');
+  assert.equal(run("findCell({id:9999,key:'title'})"), null);
+  assert.equal((await run("request('config')")).preferences['tagdock-mp3-only'], true);
+  $('mp3-only').checked = false;
+  $('mp3-only').emit('change');
+  assert.equal(run("findCell({id:9999,key:'title'})").textContent, 'Example.wav');
+  run('rows.delete(9999);renderTable(true)');
+  context.fetch = (resource, init) => resource === 'update-check'
+    ? Promise.resolve(new Response(JSON.stringify({version:'1.0.10',canInstall:1})))
+    : realFetch(resource, init);
+  await run("checkForUpdate()");
+  assert.equal($('update-open').hidden, false);
+  $('update-open').emit('click');
+  assert.ok($('update-dialog').open);
+  assert.ok($('update-version').textContent.endsWith('1.0.10'));
+  assert.equal($('update-install').hidden, false);
+  $('update-close').emit('click');
+  context.fetch = realFetch;
+  await run("checkForUpdate()");
+  assert.equal($('update-open').hidden, true);
   const titleA = cell(0,'title');
   const albumA = cell(0,'album');
   const coverA = cell(0,'cover').firstElementChild;

@@ -4,7 +4,7 @@ TagDock is a macOS app for Apple silicon Macs that lets you edit MP3 metadata, i
 
 Open a folder, optionally include its subfolders, and edit tags or artwork in the table or sidebar. Enter, Tab, or clicking away saves an edit. Escape cancels it. TagDock remembers the column layout and the last folder. Bulk cleanup previews affected files and protects recognized Serato data and artwork.
 
-Enable the optional File Format and Bitrate columns in the column picker. Other supported audio files appear read-only for format and bitrate checks. See the [local MCP setup guide](TagDock-MCP-Setup.md) to use TagDock from ChatGPT desktop or Codex.
+Enable the optional File Format and Bitrate columns in the column picker. Other supported audio files appear read-only for format and bitrate checks. See the local MCP setup guide in [English](TagDock-MCP-Setup.md) or [Deutsch](TagDock-MCP-Setup.de.md) to use TagDock from ChatGPT desktop or Codex.
 
 ## Install
 
